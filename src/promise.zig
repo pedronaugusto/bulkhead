@@ -1,0 +1,99 @@
+//! What a plan can ask of the walls, and the words for how far this machine holds it.
+const std = @import("std");
+
+/// What a plan can ask of the walls.
+pub const Promise = enum {
+    /// Only the folders named are read and written.
+    files,
+    /// Nothing of the network is reached.
+    network,
+    /// Only the hosts named are reached.
+    hosts,
+    memory,
+    processor,
+    processor_time,
+    processes,
+    time,
+    /// Nothing the program started outlives it.
+    ending,
+};
+
+/// How far a promise is held.
+pub const Answer = union(enum) {
+    /// The system refuses what goes past it.
+    enforced,
+    /// Looked at in short steps, and the program ended once it is over: it can be passed for a
+    /// moment in between.
+    sampled,
+    /// Held but for this.
+    partial: Gap,
+    unavailable: Cause,
+
+    /// Writes the answer as a sentence for whoever runs the program.
+    pub fn format(answer: Answer, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        switch (answer) {
+            .enforced => try writer.writeAll("enforced"),
+            .sampled => try writer.writeAll("sampled: it can be passed for a moment before the program is ended"),
+            .partial => |gap| try writer.print("partial: {s}", .{gap.words()}),
+            .unavailable => |cause| try writer.print("unavailable: {s}", .{cause.words()}),
+        }
+    }
+};
+
+/// What a promise held in part leaves open. Each belongs to one promise, so accepting one accepts
+/// nothing else.
+pub const Gap = enum {
+    /// `files`, on Linux without namespaces. No answer in this version, which starts nothing there.
+    mode_outside,
+    /// `files`, on Windows.
+    given_to_every_package,
+    /// `hosts`, on Windows. No answer in this version, which holds no list of hosts.
+    names_asked,
+
+    /// The promise that is held but for this.
+    pub fn promise(gap: Gap) Promise {
+        return switch (gap) {
+            .mode_outside, .given_to_every_package => .files,
+            .names_asked => .hosts,
+        };
+    }
+
+    /// What it leaves open, as a sentence for whoever runs the program.
+    pub fn words(gap: Gap) []const u8 {
+        return switch (gap) {
+            .mode_outside => "the program sees that a file outside is there and can change its mode, but not read or write it",
+            .given_to_every_package => "the program can read what this machine lets every app package read, as the system's own folders and the installed programs, though it was not given it",
+            .names_asked => "the program can have the system look up any name, and so tell something out by the names it asks for",
+        };
+    }
+};
+
+/// Why a promise is not to be had here, and what would change it.
+pub const Cause = enum {
+    namespaces_refused,
+    step_refused,
+    landlock_missing,
+    sandbox_exec_missing,
+    windows_too_old,
+    no_room_left,
+    system_unknown,
+    group_refused,
+    share_not_held,
+    unwritten,
+
+    /// Why, and what would change it, as a sentence for whoever runs the program.
+    pub fn words(cause: Cause) []const u8 {
+        return switch (cause) {
+            .namespaces_refused => "this system lets no program of the user's make a user namespace; on Ubuntu an administrator can allow it to one program, an installed helper, by an AppArmor profile with `userns`",
+            .step_refused => "this system refused a step of setting the walls up, which the report names",
+            .landlock_missing => "this kernel has no Landlock, or it is switched off; it came with Linux 5.13",
+            .sandbox_exec_missing => "/usr/bin/sandbox-exec is not there, or starts no program, as where this process is in a sandbox itself",
+            .windows_too_old => "it needs Windows 11 24H2 or later, and no edition of Windows Server has it yet",
+            .no_room_left => "Windows has no room for more walls: it can keep those of a program that started others until the next restart, which frees them",
+            .group_refused => "this system gives the user no control group; it takes a systemd of the user's own, and systemd-run to ask it",
+            .share_not_held => "this system holds no share of the processors; what a program takes of them in all, `processor_time`, can be limited instead",
+            .unwritten => "this version of the package does not hold it on this system",
+            .system_unknown => "this system has no walls this package knows",
+        };
+    }
+};

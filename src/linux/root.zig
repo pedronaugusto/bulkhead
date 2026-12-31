@@ -1,0 +1,194 @@
+//! The file system a program finds inside: an empty root in memory, the folders it was given, the
+//! system's own to read, and nothing else. What is not mounted here is not there to be reached.
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const landlock = @import("landlock.zig");
+const step = @import("steps.zig");
+const system = @import("system.zig");
+const wire = @import("../wire.zig");
+const plan_file = @import("../plan.zig");
+const Steps = step.Steps;
+const print = step.print;
+const Rule = landlock.Rule;
+const isFolder = landlock.isFolder;
+
+/// Where the program finds the folder made for it.
+pub const home = "/tmp";
+
+/// What a program needs of the system to start at all, to read. Those that are not there are left
+/// out, and those that are links are links inside too.
+const system_folders = [_][:0]const u8{
+    "/usr",                     "/bin",                      "/sbin",             "/lib",             "/lib32",               "/lib64",
+    "/libx32",                  "/nix/store",                "/gnu/store",        "/etc/ld.so.cache", "/etc/ld.so.conf",      "/etc/ld.so.conf.d",
+    "/etc/ld-musl-x86_64.path", "/etc/ld-musl-aarch64.path", "/etc/alternatives", "/etc/ssl",         "/etc/ca-certificates", "/etc/pki",
+    "/etc/localtime",
+};
+/// And these where the network is open: how this machine finds a name. What they hold is given, also
+/// where they are links to places that are not.
+const names = [_][:0]const u8{ "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/gai.conf" };
+const devices = [_][:0]const u8{ "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom" };
+
+const plain = system.mounting.no_rights_gained | system.mounting.no_devices;
+
+/// Builds the root in `order.base` and moves this process, alone in a mount namespace of its own,
+/// into it. Gives the same folders as the rules Landlock holds.
+pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
+    var rules: std.ArrayList(Rule) = .empty;
+    const root = print(steps, arena, "{s}/root", .{order.base});
+    steps.pass("mounts of its own", system.mount(null, "/", null, system.mounting.all_below | system.mounting.private));
+    steps.pass("an empty root", system.mount("tmpfs", root, "tmpfs", plain));
+
+    for (system_folders) |path| give(steps, arena, &rules, root, path);
+    if (order.network == .open) for (names) |path| {
+        const real = followed(steps, arena, path) orelse continue;
+        bind(steps, arena, root, real, path, .read);
+        add(steps, arena, &rules, path, false);
+    };
+    write(steps, arena, root, order.network);
+
+    // Its own folder first: one that was given may lie in the machine's /tmp.
+    bind(steps, arena, root, print(steps, arena, "{s}/home", .{order.base}), home, .write);
+    add(steps, arena, &rules, home, true);
+    // The outer before the inner, so each keeps its own rights.
+    const folders = arena.dupe(plan_file.Folder, order.folders) catch steps.outOfMemory();
+    std.mem.sort(plan_file.Folder, folders, {}, struct {
+        fn shorter(_: void, a: plan_file.Folder, b: plan_file.Folder) bool {
+            return a.path.len < b.path.len;
+        }
+    }.shorter);
+    for (folders) |folder| {
+        const path = print(steps, arena, "{s}", .{folder.path});
+        bind(steps, arena, root, path, path, folder.access);
+        add(steps, arena, &rules, path, folder.access == .write);
+    }
+
+    for (devices) |device| {
+        const to = print(steps, arena, "{s}{s}", .{ root, device });
+        empty(steps, arena, to);
+        steps.pass(device, system.mount(device, to, null, system.mounting.bind));
+    }
+    for ([_][2][:0]const u8{
+        .{ "/proc/self/fd", "/dev/fd" },
+        .{ "/proc/self/fd/0", "/dev/stdin" },
+        .{ "/proc/self/fd/1", "/dev/stdout" },
+        .{ "/proc/self/fd/2", "/dev/stderr" },
+    }) |link| steps.pass(link[1], system.makeLink(link[0], print(steps, arena, "{s}{s}", .{ root, link[1] })));
+    const processes = print(steps, arena, "{s}/proc", .{root});
+    folderAt(steps, arena, processes);
+    steps.pass("the processes' own files", system.mount("proc", processes, "proc", plain | system.mounting.no_programs));
+    add(steps, arena, &rules, "/dev", true);
+    add(steps, arena, &rules, "/proc", true);
+
+    const old = print(steps, arena, "{s}/old", .{root});
+    folderAt(steps, arena, old);
+    steps.pass("the new root", system.changeRoot(root, old));
+    steps.pass("into it", system.enterFolder("/"));
+    steps.pass("the old root gone", system.detach("/old"));
+    _ = system.removeFolder("/old");
+    for (order.links) |link| {
+        const at = print(steps, arena, "{s}", .{link.at});
+        // A link in a folder that was given is there already.
+        if (system.find(at).passed()) continue;
+        folderAt(steps, arena, print(steps, arena, "{s}", .{std.Io.Dir.path.dirnamePosix(at).?}));
+        steps.pass(at, system.makeLink(print(steps, arena, "{s}", .{link.to}), at));
+    }
+    steps.pass("the root itself to read", system.deny("/", .{ .writing = true, .all_below = false }));
+    return rules.items;
+}
+
+/// Leaves what `/proc` shows beside the processes to be read alone: the machine's settings, and what
+/// asks something of the machine by a write. There the system asks who the user is and not what
+/// rights they have, and the one who started this may be the machine's root. By what is there, as
+/// every system has others. Called once all that is set there is set.
+pub fn closeMachine(steps: Steps, arena: Allocator) void {
+    const name = "the machine's settings to read";
+    const folder = steps.file(name, system.open("/proc", .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .CLOEXEC = true }, 0));
+    defer system.close(folder);
+    var buffer: [2048]u8 align(8) = undefined;
+    while (true) {
+        const length = steps.take(name, system.readFolder(folder, &buffer));
+        if (length == 0) return;
+        var entries: system.Entries = .{ .left = buffer[0..length] };
+        while (entries.next()) |entry| {
+            if (std.ascii.isDigit(entry[0]) or std.mem.eql(u8, entry, ".") or std.mem.eql(u8, entry, "..")) continue;
+            const path = print(steps, arena, "/proc/{s}", .{entry});
+            var to: [1]u8 = undefined;
+            // A link there leads to what a process has.
+            if (system.readLink(path, &to).passed()) continue;
+            steps.pass(path, system.mount(path, path, null, system.mounting.bind));
+            steps.pass(path, system.deny(path, .{ .writing = true, .all_below = false }));
+        }
+    }
+}
+
+/// One of the system's own, where this machine has it.
+fn give(steps: Steps, arena: Allocator, rules: *std.ArrayList(Rule), root: []const u8, path: [:0]const u8) void {
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = system.readLink(path, &buffer);
+    if (length.passed()) {
+        const to = print(steps, arena, "{s}{s}", .{ root, path });
+        folderAt(steps, arena, print(steps, arena, "{s}", .{std.Io.Dir.path.dirnamePosix(to).?}));
+        // Where it leads is reached by the same path inside, or is not there.
+        steps.pass(path, system.makeLink(print(steps, arena, "{s}", .{buffer[0..length.count()]}), to));
+        return;
+    }
+    if (!system.find(path).passed()) return;
+    bind(steps, arena, root, path, path, .read);
+    add(steps, arena, rules, path, false);
+}
+
+/// Where the links at `path` lead, null where nothing is there.
+fn followed(steps: Steps, arena: Allocator, path: [:0]const u8) ?[:0]const u8 {
+    const opened = system.open(path, .{ .PATH = true, .CLOEXEC = true }, 0);
+    if (!opened.passed()) return null;
+    defer system.close(opened.file());
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = steps.take(path, system.readLink(print(steps, arena, "/proc/self/fd/{d}", .{opened.file()}), &buffer));
+    return print(steps, arena, "{s}", .{buffer[0..length]});
+}
+
+/// Mounts what is at `from` at `to` below the root. No part of `from` may be a link: the caller
+/// resolved it, and one that is there now was put there since.
+fn bind(steps: Steps, arena: Allocator, root: []const u8, from: [:0]const u8, to: []const u8, access: plan_file.Folder.Access) void {
+    const source = steps.file(from, system.openWithoutLinks(from));
+    const target = print(steps, arena, "{s}{s}", .{ root, to });
+    if (isFolder(source)) folderAt(steps, arena, target) else empty(steps, arena, target);
+    steps.pass(from, system.mount(print(steps, arena, "/proc/self/fd/{d}", .{source}), target, null, system.mounting.bind | system.mounting.all_below));
+    steps.pass(from, system.deny(target, .{ .writing = access == .read, .all_below = true }));
+    system.close(source);
+}
+
+/// The few files programs ask for that would tell of the machine: written here instead.
+fn write(steps: Steps, arena: Allocator, root: []const u8, network: wire.Order.Way) void {
+    const user = system.userId();
+    const group = system.groupId();
+    const files = [_][2][]const u8{
+        .{ "/etc/passwd", print(steps, arena, "program:x:{d}:{d}::{s}:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n", .{ user, group, home }) },
+        .{ "/etc/group", print(steps, arena, "program:x:{d}:\nnogroup:x:65534:\n", .{group}) },
+        .{ "/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n" },
+        .{ "/etc/nsswitch.conf", "passwd: files\ngroup: files\nhosts: files\n" },
+    };
+    for (files[0..if (network == .open) 2 else files.len]) |file| {
+        const to = print(steps, arena, "{s}{s}", .{ root, file[0] });
+        empty(steps, arena, to);
+        steps.pass(file[0], step.put(to, file[1]));
+    }
+}
+
+fn add(steps: Steps, arena: Allocator, rules: *std.ArrayList(Rule), path: [:0]const u8, may_write: bool) void {
+    rules.append(arena, .{ .path = path, .write = may_write }) catch steps.outOfMemory();
+}
+
+/// A folder at `path`, and those above it.
+fn folderAt(steps: Steps, arena: Allocator, path: [:0]const u8) void {
+    for (path[1..], 1..) |byte, at| if (byte == '/') {
+        _ = system.makeFolder(print(steps, arena, "{s}", .{path[0..at]}));
+    };
+    _ = system.makeFolder(path);
+}
+
+/// A file with nothing in it at `path`, to write or to mount over.
+fn empty(steps: Steps, arena: Allocator, path: [:0]const u8) void {
+    folderAt(steps, arena, print(steps, arena, "{s}", .{std.Io.Dir.path.dirnamePosix(path).?}));
+    system.close(steps.file(path, system.open(path, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true }, 0o644)));
+}

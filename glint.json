@@ -1,0 +1,38 @@
+{
+  "profile": "strict",
+  "test_support": [
+    "src/testing/**",
+    "src/caller.zig",
+    "src/given.zig",
+    "src/place.zig",
+    "src/stand_in.zig",
+    "src/linux/breaker.zig",
+    "src/linux/running.zig",
+    "src/macos/breaker.zig",
+    "src/macos/running.zig",
+    "src/windows/breaker.zig"
+  ],
+  "seams": [
+    {
+      "file": "src/linux/system.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "the kernel's calls on Linux: every one the helper makes, each taking slices and names and giving a result that has to be asked"
+    },
+    {
+      "file": "src/macos/system.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "the system's calls on macOS: every one the helper makes, with the records of libproc and the one call that is in no header"
+    },
+    {
+      "file": "src/windows/system.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "the calls of Windows that std.os.windows does not declare, and the records they take"
+    }
+  ]
+}

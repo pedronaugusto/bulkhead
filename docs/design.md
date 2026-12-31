@@ -1,0 +1,207 @@
+# bulkhead's design
+
+The design as built: how the walls are made on each system, how they are proven, and why where the
+system leaves a choice. What a caller writes is in the README.
+
+The program runs on the machine's own kernel. A fault in the kernel is a way out, and no wall here
+changes that.
+
+## What every system has in common
+
+    caller ── conduit ──> helper ──> program
+
+**A helper starts first.** It closes itself in, proves the walls, becomes or starts the program, and
+stays to end what is left. The caller does nothing between a fork and an exec, so one with many
+threads is safe, and no copy of its memory is inside.
+
+**The module carries the helper**, compiled for the target. Linux runs it from memory, so no folder
+has to let programs be run from it. macOS and Windows run nothing from memory: there it is written
+to a folder of this start's own. `Options.helper` names an installed one instead, as a
+system may give the right to make walls to a path.
+
+**conduit starts the helper**, and the helper ends as the program ended, by the same status or
+signal. So what conduit says of `Started.child` is true of the program: its streams, its output and
+its end.
+
+**One channel joins caller and helper.** The order goes in whole, its length first. Back come the
+step the system refused and its number, or the word that the walls stand. A helper that says nothing
+is an error, never a start. The channel's end is a word too: when the caller closes it, or crashes,
+the helper ends all inside.
+
+**A plan is held against itself before the system is asked.** Paths are absolute and without `..`.
+A folder to read inside one to write is refused, since what is above it can be renamed and then it
+is somewhere else. Links are followed first and the plan is checked again, because two names may
+lead to one folder. A folder that holds the place where starts keep their own folders is refused.
+
+**Empty means closed.** No list left empty and no field left out opens anything. An open network is
+a word in the plan. The program's environment is a small one made here: the caller's is where keys
+are kept.
+
+**Each start has a folder of its own**, for the program's home and temporary files, and removes it
+at the end. Compilers, git and Python stop at their first cache without one.
+
+## The answer comes from a trial
+
+A version number says little about what a machine allows. Ubuntu lets a program make a user
+namespace and refuses the next step; a Windows with the call for walls may have no room for more of
+them. So `check` and `start` first run the whole set-up, limits included, with nothing of the
+caller's in it. `start` then runs it again with the program.
+
+Each promise the plan asks for gets one answer:
+
+| answer | what it says |
+|---|---|
+| `enforced` | the system refuses what goes past it |
+| `sampled` | looked at in steps, and all is ended once it is over |
+| `partial` | held but for one gap, which has a name |
+| `unavailable` | not to be had here, with the cause and what would change it |
+
+Nothing is started unless each is `enforced`, or the plan accepts the lesser answer for that promise
+by name. There is no switch for "as good as possible": with one, a rule can be lost without a word.
+
+**The walls are proven from inside, at every start.** From where the program will stand the helper
+tries what each wall has to refuse: a file outside to read, a file to make in no folder given, and
+the machine's network where it is closed. On Linux it also tries a namespace, a local socket and the
+machine's settings. The file outside is read from outside first, or being refused it would show
+nothing. One try that gets through is a start refused.
+
+## Linux
+
+The helper is four processes. The outer one stays with the caller, passes signals on and holds the
+time. The middle one makes the namespaces and waits until they are empty. The first inside is the
+process namespace's own first, so its end ends all that is left there. The last becomes the program.
+What the caller asks reaches the first inside by a pipe that the program cannot open. The signal
+beside it says only that there may be something to read, as the program can send that one too.
+
+- **Namespaces** for users, mounts, processes, IPC, host names and control groups, and for the
+  network where it is closed. The root is an empty one in memory. The folders given are mounted in
+  it, and the system's own to read: `/usr` and its links, the loader's files, the certificates and
+  the time zone. `/etc/passwd`, `/etc/group` and the like are written new, as the machine's would
+  tell of its users. What is not mounted is not there. In `/proc` a process's own files can be
+  written and all beside them only read: who may write the machine's settings there is asked by the
+  user's number alone, so the machine's root could, with every right dropped.
+- **Landlock** holds the same folders a second time, for each file opened, whatever the mounts say.
+  From its sixth version on it also stops signals and abstract sockets at the walls.
+- **seccomp** refuses what neither covers: io_uring, ptrace and the reading of another process's
+  memory, keyrings, BPF, performance counters, userfaultfd, every call that mounts, new namespaces,
+  and typing into a terminal. Sockets are of the internet's two families alone, as a local socket in
+  a folder given may be a program's outside. `clone3` is answered as if it were not there: its flags
+  lie in memory, where no filter reads, and libc then asks `clone`, whose flags it does.
+- **A control group** holds memory, processes and the share of the processors. A login's or a
+  service's own group cannot be divided, so `systemd-run --user --scope` makes one with
+  `Delegate=yes`. Memory that runs out ends the whole group: a program with one of its processes
+  gone is in no state it knows. No controller refuses processor time in all, so the group's account
+  is read every 50 ms.
+
+All rights in the namespace are dropped, and none can be gained, before the program begins.
+
+## macOS
+
+`/usr/bin/sandbox-exec` starts the helper inside, with a profile that refuses everything and then
+names what is let through. Apple marks the tool as deprecated and calls the language of its profiles
+no interface. It is what the system has that needs no right from Apple. The rules are held against
+where a file is and not what it is called, so each path is written with its links followed, and as a
+parameter, so none can be read as a rule.
+
+- The program sees that the folders above a given one are there, and nothing else of them: to find a
+  file, a program asks what each of them is.
+- It cannot read the arguments or the environment of processes outside, nor signal them.
+- One process and no more is a wall: the profile lets none be started. Memory, processor time and a
+  higher number of processes have no wall here. They are looked at every 25 ms.
+
+**No wall of macOS ends what is inside.** A process that leaves its parent, group and session cannot
+be found by any of them. So the profile lets one name of a system service through that is made for
+this start, and the system says of any process whether its sandbox would let that name pass
+(`sandbox_check`, exported and undocumented). The processes that may use this name and are refused
+another are this start's, whatever they did. They are ended, and it is looked again, until a look
+finds none and lost sight of none.
+
+Each start proves this on the helper's own process inside: it is found, and no other is taken for
+it. A process with walls of its own inside these could refuse itself the name, so the trial also
+tries to make some, and has to be refused. Where the system does not say of every process of the
+user's, nothing is started. If it falls silent on one later, that one is left alone, as it may be
+anybody's. After five seconds `finish` says that the end was not shown.
+
+**Two processes outside watch each other**, the one with the caller and the one that holds the
+limits. Whichever is ended, the other ends all. Both ended in the same moment leave the program
+running, still behind its walls.
+
+## Windows
+
+The walls are Windows 11 24H2's process security environment: an app container that is told which
+folders it reaches, with no change to any folder's own permissions and no administrator. The older
+kind needs changed permissions, which a crash would leave behind, and is not used. Nothing is
+started where the newer kind is missing.
+
+- **Files are held in part.** What the machine lets every app package read can be read without being
+  given: the system's folders and most installed programs. The gap has a name,
+  `given_to_every_package`, and a plan accepts it by that.
+- **The network is closed whole.** With the system's own list of hosts, a program can have any name
+  looked up, and so tell something out by the names it asks for.
+- **A path of more than 260 characters** is passed over without a word unless it is written as a
+  long one, so it always is.
+- **A job** holds memory, processes and the share of the processors, and ends all inside when its
+  last handle is closed. The helper has the only one. The program starts suspended, is put into the
+  job and then runs: a job named in the call that starts it is passed over behind these walls.
+- At each start the helper first starts itself inside, to prove the walls.
+
+A program that renames a file by a handle to its folder is refused, as Zig 0.17's standard library
+does. By path it works.
+
+## Limits
+
+The time is held from outside on every system, and a pause does not count.
+
+A limit that is looked at in steps can be passed for as long as a step. If the system does not
+say for five seconds what is taken, such a limit cannot be kept, and all is ended.
+
+`Started.over` gives the limit a program was ended for. It is null where the program ended by
+itself.
+
+## A pause
+
+To tell a process to stop is not to have stopped it: a thread in the middle of a call goes on with
+it. `pause` returns once nothing of the program runs, so what it wrote stays as it is.
+
+- A call that is still at work, such as a long write to a disk, is waited for. One that waits for
+  something, such as the read of an empty pipe, may never end, and counts as stopped. When it does
+  end, it does what it was asked to, and nothing of the program runs after it.
+- **Linux**: all are stopped by one signal, and each thread is then asked how it is. One held in the
+  system is waited for, unless it is starting another: it may wait there until that one, which is
+  stopped too, is a program.
+- **macOS**: the same by the mark, and done once two looks in a row found all at rest.
+- **Windows**: each thread is suspended, as one can be put into a process whose others are stopped
+  already. It is done once two looks in a row found nothing new and all at rest.
+- What cannot be shown within five seconds is said to be so, `NotShownToPause`. What is stopped
+  stays stopped.
+
+What the program had stopped by itself stays so after `unpause`.
+
+## The end
+
+`finish` ends all inside and returns once none of it is left. A process held in a call to the
+system, such as one to a disk of a network that is gone, takes no signal and ends when the call
+does. No time is set for that: to return before would be to say that something has ended which runs.
+Who will not wait cancels `finish`. All has been told to end by then.
+
+## What is left out
+
+- **A terminal inside**, **Linux without namespaces**, and **on Linux without a control group the
+  limits that need one**. Each is refused by name in this version. With Landlock and seccomp alone a
+  program still sees that a file outside is there and can change its mode, so that would have to be
+  an answer of its own and not `enforced`.
+- **A list of hosts.** It takes a door in the network's wall, and a gate outside that looks names up
+  itself. It is refused as `unwritten`.
+- **A folder to deny inside one to write.** Renames and links get round it. Name the folders one by
+  one.
+- **Undo and copies of folders.** They are wanted without walls too, and belong to other packages.
+
+## How it is tested
+
+A small program tries one way past the walls and ends with the system's own number. Each try runs
+twice: outside, where it has to get through, and inside, where it has to be refused. Without the
+first, a broken test looks like a strong wall.
+
+The tries that send a signal to every process, or reach the network, run only with `-Dwalls=made`,
+on a machine that is nobody's. A machine that makes no walls skips the tests that need them, by
+name.

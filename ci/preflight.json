@@ -1,0 +1,8 @@
+{
+  "site": {"description": "Programs started with only the files, network and share of the machine they were given", "category": "system", "license": "MIT"},
+  "policy": "family",
+  "docs": {
+    "zig build docs -- usage": {"source": "examples/usage.zig", "region": "usage", "imports": ["bulkhead"]}
+  },
+  "test_dependencies": ["shakedown"]
+}
