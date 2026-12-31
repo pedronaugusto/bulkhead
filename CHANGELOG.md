@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-31
+
 ### Added
 
 - `start`, with `Plan`, `Options` and `Started`: a program behind the system's own walls on Linux, macOS and Windows, with the folders it was given to read or to write, the network closed or open, and limits on its memory, its processors, its processes and its time. Where a promise the plan asks for is not held, nothing is started: `error.NotHeld`.
