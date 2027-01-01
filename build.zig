@@ -10,7 +10,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const aegis = b.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis");
     const conduit = b.dependency("conduit", .{ .target = target, .optimize = optimize }).module("conduit");
-    const module = b.addModule(name, .{
+    const module = b.addModule("bulkhead", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
