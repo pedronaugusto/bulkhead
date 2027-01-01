@@ -42,7 +42,8 @@ pub fn isQuiet() bool {
 
 /// The processes the program itself had stopped when all was told to stop. They are told nothing when
 /// all else is told to go on. Where the system does not say, or there is no memory to keep it in,
-/// all go on.
+/// all go on. One the program lets go on after the look and before all is stopped is taken for
+/// stopped by it: after that nothing tells the two apart.
 pub const Kept = struct {
     stopped: std.ArrayList(system.Process) = .empty,
     others: std.ArrayList(system.Process) = .empty,

@@ -277,7 +277,9 @@ pub const Started = struct {
 
     /// Has a paused program go on. What it had stopped by itself before the pause stays so; on Linux
     /// and macOS only where the system said which processes those were as the pause was asked for,
-    /// and else they go on with the others. Where nothing is paused it does nothing.
+    /// and else they go on with the others. On Linux one that the program itself lets go on in the
+    /// moment between that look and the stop of all stays stopped too, until the program lets it go
+    /// on again. Where nothing is paused it does nothing.
     pub fn unpause(started: *Started, io: Io) UnpauseError!void {
         if (try started.ask(io, .unpause)) return error.NotShownToUnpause;
     }

@@ -97,6 +97,22 @@ test "one below another that ends with it is counted once where the one above bo
     for (0..3) |_| try expectEqual(45, try looks.look(&.{.{ 10, 5, 0, 45 }}));
 }
 
+test "where one ends with its child and had not waited for it, as much of others' that no look saw is left out, once" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var looks: Looks = .{ .account = .{ .memory = arena.allocator() } };
+    try expectEqual(300, try looks.look(&.{ .{ 10, 5, 0, 0 }, .{ 11, 10, 0, 0 }, .{ 12, 11, 300, 0 } }));
+    // Nothing of the 300 is told of with the children of the one above.
+    _ = try looks.look(&.{.{ 10, 5, 0, 0 }});
+    // What children no look saw took: 300 that are left out, and then all.
+    _ = try looks.look(&.{.{ 10, 5, 0, 300 }});
+    try expectEqual(300, try looks.look(&.{.{ 10, 5, 0, 300 }}));
+    _ = try looks.look(&.{.{ 10, 5, 0, 700 }});
+    try expectEqual(700, try looks.look(&.{.{ 10, 5, 0, 700 }}));
+    // What a look saw is never left out.
+    try expectEqual(750, try looks.look(&.{ .{ 10, 5, 0, 700 }, .{ 13, 10, 50, 0 } }));
+}
+
 test "another process with a number that was used before is counted from its own beginning" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

@@ -110,7 +110,7 @@ started when you call `finish` or when your own program ends, however that happe
 | Running time | yes | yes | yes |
 | Memory | yes, with a control group | looked at in steps | yes |
 | Processes at once | yes, with a control group; each thread counts as one | none but the program: yes; more: looked at in steps | yes |
-| Processor time in all | looked at in steps, with a control group | in part: looked at in steps, and what a process took after the last look at it is not counted where its parent let go of it | looked at in steps |
+| Processor time in all | looked at in steps, with a control group | in part: looked at in steps, and what a process took that its parent let go of is not counted in full | looked at in steps |
 | A share of the processors | yes, with a control group | no | yes |
 
 How each wall is made and proven is in [the design](docs/design.md).

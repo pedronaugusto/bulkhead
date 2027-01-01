@@ -154,6 +154,44 @@ test "a process that was being made as its parent was stopped is stopped too, an
     try std.testing.expectEqual(0, slipped);
 }
 
+test "one the program had stopped, and let go on as all was being stopped, goes on after" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var mark: Mark = try .make(arena.allocator(), "/tmp/bulkhead-of-no-start");
+    mark.ask = &Group.ask;
+    var child = try std.process.spawn(io, .{ .argv = &.{ "/bin/sleep", "60" }, .stdin = .ignore, .pgid = 0 });
+    const process = child.id.?;
+    Group.leader = process;
+    defer child.kill(io);
+    for ([_]bool{ true, false }) |is_let_go_on| {
+        errdefer std.debug.print("let go on: {}\n", .{is_let_go_on});
+        try std.posix.kill(process, .STOP);
+        try reaches(process, true);
+        var stopping: Mark.Wait = .{ .fresh = true };
+        // The first look finds it stopped, and another that still runs lets it go on.
+        try std.testing.expectEqual(.unfinished, mark.stop(&stopping));
+        if (is_let_go_on) try std.posix.kill(process, .CONT);
+        if (is_let_go_on) try reaches(process, false);
+        while (true) switch (mark.stop(&stopping)) {
+            .unfinished => {},
+            .done => break,
+            .not_shown => return error.NotShown,
+        };
+        try reaches(process, true);
+        var going: Mark.Wait = .{};
+        while (mark.goOn(&going) != .done) {}
+        try reaches(process, !is_let_go_on);
+    }
+}
+
+fn reaches(process: c.pid_t, is_stopped: bool) !void {
+    for (0..500) |_| {
+        if ((mark_file.state(process) == .stopped) == is_stopped) return;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.NotReached;
+}
+
 test "whichever of the two outside is killed, all inside ends" {
     for ([_]enum { outer, keeper }{ .outer, .keeper }) |killed| {
         errdefer std.debug.print("{t}\n", .{killed});

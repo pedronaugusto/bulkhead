@@ -120,8 +120,10 @@ parameter, so none can be read as a rule.
 - The system says of each process what it took of the processors, and of its children once it has
   waited for them. So each one's own is kept and added up, by its number and when it began, and of
   what is told of the children only what was not counted while they ran. What a process let go of by
-  its parent took after the last look at it is in nobody's account that can be read. The gap has a
-  name, `let_go`.
+  its parent took after the last look at it is in nobody's account that can be read. And where the
+  parent ended between the same two looks, nothing shows whether it had waited: it is taken to have,
+  or whatever a shell starts for a build would count twice. Where it had not, as much of what others
+  took unseen is left out, once. The gap has a name, `let_go`.
 
 **No wall of macOS ends what is inside.** A process that leaves its parent, group and session cannot
 be found by any of them. So the profile lets one name of a system service through that is made for

@@ -67,7 +67,7 @@ pub const Gap = enum {
             .mode_outside => "the program sees that a file outside is there and can change its mode, but not read or write it",
             .given_to_every_package => "the program can read what this machine lets every app package read, as the system's own folders and the installed programs, and write what it lets every one write, though it was not given it",
             .names_asked => "the program can have the system look up any name, and so tell something out by the names it asks for",
-            .let_go => "it is looked at in steps, and what a process took after the last look at it is not counted where its parent let go of it, so a program of many short processes can take more",
+            .let_go => "it is looked at in steps. What a process took after the last look at it is not counted where its parent let go of it, and where that parent ended with it, up to as much again of what others took is not. So a program of many short processes can take more",
         };
     }
 };

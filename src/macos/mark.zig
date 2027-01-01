@@ -207,6 +207,8 @@ pub const Mark = struct {
         var idle = true;
         for (seen.inside) |process| {
             if (state(process) != .stopped) {
+                // Stopped by the program before, and let go on by it since.
+                mark.kept.unset(@intCast(process));
                 system.send(.STOP, .{ .one = process });
                 idle = false;
                 continue;

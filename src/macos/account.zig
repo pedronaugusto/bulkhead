@@ -4,7 +4,9 @@
 //! parent's children are said to have taken later: nothing is counted twice.
 //!
 //! What a process let go of by its parent took after the last look at it is told to nobody, and is
-//! not counted.
+//! not counted. And where its parent ended in the same look, nothing shows whether that had waited
+//! for it: it is taken to have, as a program's helpers do that start one more and wait. Where it had
+//! not, as much of what others take that no look sees is not counted either, once.
 const std = @import("std");
 const system = @import("system.zig");
 const Allocator = std.mem.Allocator;

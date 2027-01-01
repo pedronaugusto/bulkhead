@@ -22,6 +22,8 @@ const system_folders = [_][:0]const u8{
     "/libx32",                  "/nix/store",                "/gnu/store",        "/etc/ld.so.cache",     "/etc/ld.so.conf", "/etc/ld.so.conf.d",
     "/etc/ld-musl-x86_64.path", "/etc/ld-musl-aarch64.path", "/etc/alternatives", "/etc/ca-certificates", "/etc/localtime",
 };
+/// Where a system's `/etc` leads to the files it was built with, which lie in `/nix/store`.
+const built = "/etc/static";
 /// Whom this machine trusts, and how it speaks to them. By name, as a machine's own private keys lie
 /// beside them. What they hold is given, also where they are links to places that are not.
 const certificates = [_][:0]const u8{
@@ -52,6 +54,7 @@ pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
     steps.pass("an empty root", system.mount("tmpfs", root, "tmpfs", plain));
 
     for (system_folders) |path| give(steps, arena, &rules, root, path);
+    _ = giveLink(steps, arena, root, built);
     for (certificates) |path| giveHeld(steps, arena, &rules, root, path);
     if (order.network == .open) for (names) |path| giveHeld(steps, arena, &rules, root, path);
     write(steps, arena, &rules, root, order.network);
@@ -136,18 +139,22 @@ pub fn closeMachine(steps: Steps, arena: Allocator) void {
 
 /// One of the system's own, where this machine has it.
 fn give(steps: Steps, arena: Allocator, rules: *std.ArrayList(Rule), root: []const u8, path: [:0]const u8) void {
-    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const length = system.readLink(path, &buffer);
-    if (length.passed()) {
-        const to = print(steps, arena, "{s}{s}", .{ root, path });
-        folderAt(steps, arena, print(steps, arena, "{s}", .{std.Io.Dir.path.dirnamePosix(to).?}));
-        // Where it leads is reached by the same path inside, or is not there.
-        steps.pass(path, system.makeLink(print(steps, arena, "{s}", .{buffer[0..length.count()]}), to));
-        return;
-    }
+    if (giveLink(steps, arena, root, path)) return;
     if (!system.find(path).passed()) return;
     bind(steps, arena, root, path, path, .read);
     add(steps, arena, rules, path, false);
+}
+
+/// The same link inside, where `path` is one. Where it leads is reached by the same path inside, or
+/// is not there.
+fn giveLink(steps: Steps, arena: Allocator, root: []const u8, path: [:0]const u8) bool {
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = system.readLink(path, &buffer);
+    if (!length.passed()) return false;
+    const to = print(steps, arena, "{s}{s}", .{ root, path });
+    folderAt(steps, arena, print(steps, arena, "{s}", .{std.Io.Dir.path.dirnamePosix(to).?}));
+    steps.pass(path, system.makeLink(print(steps, arena, "{s}", .{buffer[0..length.count()]}), to));
+    return true;
 }
 
 /// What `path` holds, where this machine has it, and where no link leads on from it.
