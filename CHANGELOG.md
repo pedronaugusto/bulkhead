@@ -6,13 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Breaking
+
+- On macOS `processor_time` is held in part, `.{ .partial = .let_go }`, where it was `.{ .sampled = .processor_time }`. Migration: a plan that accepted that names the gap `let_go` there instead, and a `switch` over `Gap` names it.
+- On Windows a plan whose program is a `.bat` or `.cmd` is refused by name, `error.BatchFile`, by `Plan.check` already. Migration: start `cmd.exe` with the file as its argument, where the system's rules for such a line are known to fit, and name the error in a `switch` over those of `Plan.check`.
+- A file named as a folder is `error.FolderNotFound`, to give and to start in. Migration: give the folder it lies in.
+
 ### Added
 
 - `Gap.let_go`, on macOS: what a process took of the processors after the last look at it is not counted where its parent let go of it, and what follows from that where the parent ended with it.
 
 ### Changed
 
-- On macOS `processor_time` is held in part, `.{ .partial = .let_go }`. A plan that accepted `.{ .sampled = .processor_time }` names the gap there instead.
 - On macOS the processor time of a child counts once, before its parent has waited for it and after, and what one process took stays counted when another ends.
 - On Linux a program makes no pair of datagram sockets and none of a family but the local one, and gives no file or folder a set-user-ID or set-group-ID bit: both are `EPERM`. `openat2` is `ENOSYS`, for which programs ask `openat`.
 - On Linux the machine's certificates are given by name, and no folder that may hold its private keys; on NixOS, where they are reached through `/etc/static`, too.
@@ -21,10 +28,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Limits.processes` says that each thread counts as one on Linux.
 - `Started.over` names the limit a program was ended for after `finish` too, on every system.
 - What the program stopped by itself stays so after `unpause` on Linux and macOS too.
-- A file named as a folder is `error.FolderNotFound`, to give and to start in.
 - On Linux a kernel without Landlock is `landlock_missing`, and a limit on memory is not answered as held where what goes to disk is not counted.
 - On Windows the folder of a start is this user's alone, whoever may write in `Options.temporary`; a time too long to count is no end; and `windows_too_old` is said only of a Windows without these walls.
-- On Windows a plan whose program is a `.bat` or `.cmd` is refused by name, `error.BatchFile`, by `Plan.check` already.
+- Pins conduit 0.16.0; developed on preflight 0.28.1.
 
 ## [0.1.0] - 2026-12-31
 

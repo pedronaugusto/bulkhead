@@ -1,7 +1,7 @@
 .{
     // The package's name stands here alone: the module, the helper and the tests take it from here.
     .name = .bulkhead,
-    .version = "0.1.0",
+    .version = "0.2.0",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x5edf27deaf6bcbf4,
     .paths = .{
@@ -18,20 +18,20 @@
             .hash = "aegis-0.7.0-rsxoui1IEgApoDllnN_VPRdbMe7LYm2hLSEkaT7HtLno",
         },
         .conduit = .{
-            .url = "git+https://github.com/pedronaugusto/conduit?ref=v0.14.0#cb062264385a677de874dc5a61e0a778362c05cc",
-            .hash = "conduit-0.14.0-4rIA78MTHgCpeWCZmF1wgVIyr8t-htqjHHJxumIVXOuF",
+            .url = "git+https://github.com/pedronaugusto/conduit?ref=v0.16.0#b6b8b500b9b3068fd11a2f9b4512b249a95802c8",
+            .hash = "conduit-0.16.0-4rIA7-Y1IAB6ks1Isgf4e0FmXGxaXZGmB3uJRl46rQFa",
         },
     },
     .dev_dependencies = .{
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.11.0#d05613a8c09b7247e22fd6b85ea745d596ff228c",
-            .hash = "shakedown-0.11.0-BR8U4-rzJwDEJvOC3zgB6VopjUc96zF5qt0oCDVq_Jh7",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.11.2#21f675ef427a42f4f8a1961afebc635cc287f200",
+            .hash = "shakedown-0.11.2-BR8U4255KQBIMW40ha94QPJgEEpcxR_Ry2GtkN6imOfp",
         },
     },
     .tools = .{
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.27.3#2a2ea521caee79aca62598e73f0bdd8c28af015b",
-            .hash = "preflight-0.27.3-LX1ZwlhGSwCsa1TtpI-hIB6CO2oGaQBAsbKIGbI01J1e",
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.28.1#33f5b90fee310441ec88ee654b5074f76d8b14ad",
+            .hash = "preflight-0.28.1-LX1Zwnz7SwCjm9fUlSsgExoFMLZKirYMukAoWeVVS1C-",
         },
     },
 }

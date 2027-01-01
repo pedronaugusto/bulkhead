@@ -45,7 +45,7 @@ the kernel lets root write in `/proc/self/net`. Start it as another user, or wit
 Requires Zig 0.17.1.
 
 ```sh
-zig fetch --save "git+https://github.com/pedronaugusto/bulkhead#v0.1.0"
+zig fetch --save "git+https://github.com/pedronaugusto/bulkhead#v0.2.0"
 ```
 
 ```zig
