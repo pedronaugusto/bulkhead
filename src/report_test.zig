@@ -54,6 +54,7 @@ test "a sampled limit is held only where that limit is accepted so" {
 test "accepting one gap accepts no other, nor a limit that is only sampled" {
     var plan = plain;
     plan.network = .{ .hosts = &.{} };
+    plan.limits.processor_time = .fromSeconds(1);
     for (std.enums.values(Gap)) |gap| for (std.enums.values(Gap)) |accepted| {
         var report = whole(plan);
         report.answers.set(gap.promise(), .{ .partial = gap });
