@@ -223,7 +223,8 @@ test "what a child took of the processors is counted once, before its parent has
     plan.accept = given_file.accepted_time;
     var program = try started(plan);
     defer program.deinit(io);
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 3 }, try program.child.wait(io));
+    const term = try program.child.wait(io);
+    try std.testing.expect(term == .exited and term.exited == 3);
     try std.testing.expectEqual(null, try program.over(io));
 }
 

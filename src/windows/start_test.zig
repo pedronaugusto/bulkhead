@@ -538,7 +538,8 @@ test "a time longer than the system can count is no end, and the program runs" {
     plan.limits.time = .fromSeconds(std.math.maxInt(i64));
     var program = try given_file.started(plan);
     defer program.deinit(io);
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 3 }, try program.child.wait(io));
+    const term = try program.child.wait(io);
+    try std.testing.expect(term == .exited and term.exited == 3);
     try std.testing.expectEqual(null, try program.over(io));
 }
 
