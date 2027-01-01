@@ -87,6 +87,16 @@ test "a file that lets every app package read it is read inside without being gi
     try expectEach(&place, &.{ .{ "read", file, .goes_through }, .{ "write", file, .refused } });
 }
 
+test "a file that lets every app package change it is written inside without being given, as the report says" {
+    var place = try Place.make();
+    defer place.deinit();
+    const file = try place.at("outside/file");
+    const every_app_package_changes = "*S-1-15-2-1:(M)";
+    const granted = try std.process.run(place.arena.allocator(), io, .{ .argv = &.{ "icacls.exe", file, "/grant", every_app_package_changes } });
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, granted.term);
+    try expectEach(&place, &.{ .{ "read", file, .goes_through }, .{ "write", file, .goes_through } });
+}
+
 test "a name is not looked up behind a closed network" {
     // It asks the network itself, so only on a machine that is known.
     if (given_file.walls != .made) return error.SkipZigTest;

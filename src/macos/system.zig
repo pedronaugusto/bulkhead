@@ -374,10 +374,20 @@ pub const State = enum(u32) { stopped = 4, ended = 5, _ };
 
 /// How `process` is, null where there is none, or no longer what it was.
 pub fn stateOf(process: Process) ?State {
-    const Short = extern struct { process: u32, parent: u32, group: u32, state: State, rest: [48]u8 };
+    return (shortOf(process) orelse return null).state;
+}
+
+/// Whose child `process` is now, null where there is none, or it has ended.
+pub fn parentOf(process: Process) ?Process {
+    return std.math.cast(Process, (shortOf(process) orelse return null).parent);
+}
+
+const Short = extern struct { process: u32, parent: u32, group: u32, state: State, rest: [48]u8 };
+
+fn shortOf(process: Process) ?Short {
     comptime std.debug.assert(@sizeOf(Short) == 64);
     const short = 13;
-    return (recordOf(Short, process, short, 0) orelse return null).state;
+    return recordOf(Short, process, short, 0);
 }
 
 fn recordOf(comptime Record: type, process: Process, kind: c_int, argument: u64) ?Record {
@@ -387,11 +397,14 @@ fn recordOf(comptime Record: type, process: Process, kind: c_int, argument: u64)
 
 pub const Usage = struct {
     memory: u64,
-    /// With that of the children it has waited for.
+    /// By the system's clock, and the same for as long as it runs, whatever program it becomes.
+    began: u64,
     work: Work,
+    /// Of the children it has waited for, and of theirs.
+    children: Work,
 };
 
-/// What `process` has taken, null where it has ended.
+/// What `process` has taken, null where it has ended and was waited for.
 pub fn usageOf(process: Process) ?Usage {
     // `rusage_info_v1` of sys/resource.h. Its times are in units of the system's clock.
     const Info = extern struct {
@@ -411,10 +424,16 @@ pub fn usageOf(process: Process) ?Usage {
     if (proc_pid_rusage(process, first_version, &info) != 0) return null;
     var scale: c.mach_timebase_info_data = undefined;
     if (c.mach_timebase_info(&scale) != 0) return null;
-    var work: Work = .fromRaw(0);
-    for ([_]u64{ info.user, info.system, info.children_user, info.children_system }) |taken|
-        work = work.saturatingAdd(.fromRaw(@intCast(@as(u128, taken) * scale.numer / scale.denom)));
-    return .{ .memory = info.footprint, .work = work };
+    return .{
+        .memory = info.footprint,
+        .began = info.began,
+        .work = workOf(info.user +| info.system, scale),
+        .children = workOf(info.children_user +| info.children_system, scale),
+    };
+}
+
+fn workOf(taken: u64, scale: c.mach_timebase_info_data) Work {
+    return .fromRaw(std.math.lossyCast(u64, @as(u128, taken) * scale.numer / scale.denom));
 }
 
 extern "c" fn sandbox_init(profile: [*:0]const u8, flags: u64, said: ?*[*:0]u8) c_int;

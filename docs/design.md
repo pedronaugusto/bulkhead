@@ -76,17 +76,25 @@ beside it says only that there may be something to read, as the program can send
 - **Namespaces** for users, mounts, processes, IPC, host names and control groups, and for the
   network where it is closed. The root is an empty one in memory. The folders given are mounted in
   it, and the system's own to read: `/usr` and its links, the loader's files, the certificates and
-  the time zone. `/etc/passwd`, `/etc/group` and the like are written new, as the machine's would
+  the time zone. The certificates are named one by one, as the machine's private keys lie beside
+  them. `/etc/passwd`, `/etc/group` and the like are written new, as the machine's would
   tell of its users. What is not mounted is not there. In `/proc` a process's own files can be
   written and all beside them only read: who may write the machine's settings there is asked by the
   user's number alone, so the machine's root could, with every right dropped.
 - **Landlock** holds the same folders a second time, for each file opened, whatever the mounts say.
+  Below `/tmp`, which is the program's own inside, a folder given to read is held by the mount alone.
+  Landlock's rule for a folder holds for all below it, and no rule takes away what one above gives.
   From its sixth version on it also stops signals and abstract sockets at the walls.
 - **seccomp** refuses what neither covers: io_uring, ptrace and the reading of another process's
   memory, keyrings, BPF, performance counters, userfaultfd, every call that mounts, new namespaces,
   and typing into a terminal. Sockets are of the internet's two families alone, as a local socket in
-  a folder given may be a program's outside. `clone3` is answered as if it were not there: its flags
-  lie in memory, where no filter reads, and libc then asks `clone`, whose flags it does.
+  a folder given may be a program's outside. A pair of local ones is let through as a stream or a
+  sequence of packets, which stays with its pair. One of datagrams can be sent from to any name. No
+  file is given the bits by which it runs with its owner's rights. `clone3` and `openat2` are
+  answered as if they were not there: what they ask lies in memory, where no filter reads, and libc
+  then asks `clone` and `openat`, whose flags it does.
+- **The devices** `/dev/null` and its like are the machine's own. The mount of each is read alone,
+  so a caller who is root changes neither their rights nor their times. Writing to one goes on.
 - **A control group** holds memory, processes and the share of the processors. A login's or a
   service's own group cannot be divided, so `systemd-run --user --scope` makes one with
   `Delegate=yes`. Memory that runs out ends the whole group: a program with one of its processes
@@ -108,6 +116,11 @@ parameter, so none can be read as a rule.
 - It cannot read the arguments or the environment of processes outside, nor signal them.
 - One process and no more is a wall: the profile lets none be started. Memory, processor time and a
   higher number of processes have no wall here. They are looked at every 25 ms.
+- The system says of each process what it took of the processors, and of its children once it has
+  waited for them. So each one's own is kept and added up, by its number and when it began, and of
+  what is told of the children only what was not counted while they ran. What a process let go of by
+  its parent took after the last look at it is in nobody's account that can be read. The gap has a
+  name, `let_go`.
 
 **No wall of macOS ends what is inside.** A process that leaves its parent, group and session cannot
 be found by any of them. So the profile lets one name of a system service through that is made for
@@ -133,13 +146,17 @@ folders it reaches, with no change to any folder's own permissions and no admini
 kind needs changed permissions, which a crash would leave behind, and is not used. Nothing is
 started where the newer kind is missing.
 
-- **Files are held in part.** What the machine lets every app package read can be read without being
-  given: the system's folders and most installed programs. The gap has a name,
-  `given_to_every_package`, and a plan accepts it by that.
+- **Files are held in part.** What the machine lets every app package read or write can be read or
+  written without being given: to read, the system's folders and most installed programs. The gap
+  has a name, `given_to_every_package`, and a plan accepts it by that.
+- **Each start's own folder** is made for this user alone, as the helper is started from it, so
+  nobody puts another program there, whoever may write in the folder above.
 - **The network is closed whole.** With the system's own list of hosts, a program can have any name
   looked up, and so tell something out by the names it asks for.
 - **A path of more than 260 characters** is passed over without a word unless it is written as a
   long one, so it always is.
+- **Between the start and the job** the program is suspended. A helper killed just there leaves it so:
+  a process that has run nothing and never will.
 - **A job** holds memory, processes and the share of the processors, and ends all inside when its
   last handle is closed. The helper has the only one. The program starts suspended, is put into the
   job and then runs: a job named in the call that starts it is passed over behind these walls.
@@ -179,7 +196,9 @@ it. `pause` returns once nothing of the program runs, so what it wrote stays as 
 - What cannot be shown within five seconds is said to be so, `NotShownToPause`. What is stopped
   stays stopped.
 
-What the program had stopped by itself stays so after `unpause`.
+What the program had stopped by itself stays so after `unpause`. On Linux and macOS the first look
+of a pause keeps which processes those are. Windows counts for each thread how often it was
+suspended, and lets it go on once it was told to as often.
 
 ## The end
 

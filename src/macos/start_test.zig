@@ -6,6 +6,7 @@ const root = @import("../root.zig");
 const given_file = @import("../given.zig");
 const running_file = @import("running.zig");
 const Given = given_file.Given;
+const Place = @import("../place.zig").Place;
 const mark_file = @import("mark.zig");
 const Mark = mark_file.Mark;
 const system = @import("system.zig");
@@ -212,6 +213,31 @@ test "one process too many ends all, and the limit is named" {
     try expect(term == .signal and term.signal == .KILL);
     try std.testing.expectEqual(.processes, try program.over(io));
     try std.testing.expectEqual(0, try running_file.running(given.path, given.path));
+}
+
+test "what a child took of the processors is counted once, before its parent has waited for it and after" {
+    var place = try Place.make();
+    defer place.deinit();
+    var plan = try place.plan("collected", "300");
+    plan.limits.processor_time = .fromMilliseconds(500);
+    plan.accept = given_file.accepted_time;
+    var program = try started(plan);
+    defer program.deinit(io);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 3 }, try program.child.wait(io));
+    try std.testing.expectEqual(null, try program.over(io));
+}
+
+test "the processor time of processes their parent let go of counts as long as they run, whatever ends beside them" {
+    var place = try Place.make();
+    defer place.deinit();
+    // Eighty of 20 ms. Of each there is counted what it took by the last look at it.
+    var plan = try place.plan("let-go", "80");
+    plan.limits.processor_time = .fromMilliseconds(300);
+    plan.accept = given_file.accepted_time;
+    var program = try started(plan);
+    defer program.deinit(io);
+    _ = try program.child.wait(io);
+    try std.testing.expectEqual(.processor_time, try program.over(io));
 }
 
 test "the developer's tools compile, run what they made and keep a repository" {

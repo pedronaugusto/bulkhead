@@ -49,12 +49,15 @@ pub const Gap = enum {
     given_to_every_package,
     /// `hosts`, on Windows. No answer in this version, which holds no list of hosts.
     names_asked,
+    /// `processor_time`, on macOS.
+    let_go,
 
     /// The promise that is held but for this.
     pub fn promise(gap: Gap) Promise {
         return switch (gap) {
             .mode_outside, .given_to_every_package => .files,
             .names_asked => .hosts,
+            .let_go => .processor_time,
         };
     }
 
@@ -62,8 +65,9 @@ pub const Gap = enum {
     pub fn words(gap: Gap) []const u8 {
         return switch (gap) {
             .mode_outside => "the program sees that a file outside is there and can change its mode, but not read or write it",
-            .given_to_every_package => "the program can read what this machine lets every app package read, as the system's own folders and the installed programs, though it was not given it",
+            .given_to_every_package => "the program can read what this machine lets every app package read, as the system's own folders and the installed programs, and write what it lets every one write, though it was not given it",
             .names_asked => "the program can have the system look up any name, and so tell something out by the names it asks for",
+            .let_go => "it is looked at in steps, and what a process took after the last look at it is not counted where its parent let go of it, so a program of many short processes can take more",
         };
     }
 };

@@ -10,7 +10,11 @@ const system = @import("linux/system.zig");
 pub const possible = true;
 /// All limits but the time are a control group's to hold.
 pub const has_groups = true;
-pub const own_folder: std.Io.File.Permissions = .fromMode(0o700);
+
+/// Makes a folder that is this user's alone.
+pub fn makeFolder(_: std.mem.Allocator, io: std.Io, path: []const u8) !void {
+    try std.Io.Dir.createDirAbsolute(io, path, .fromMode(0o700));
+}
 
 /// The helper, as a path to start.
 pub const Program = struct {

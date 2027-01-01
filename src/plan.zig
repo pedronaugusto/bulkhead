@@ -185,7 +185,8 @@ pub const Limits = struct {
     /// How much of the machine's processors at once, in hundredths of one: 150 is one and a half.
     processor: ?u32 = null,
     /// How much of them in all, from the start to the end, that of every process together: two
-    /// that are busy for a second take two. No system refuses more, so it is `sampled` at best.
+    /// that are busy for a second take two. No system refuses more, so it is `sampled` at best,
+    /// and `partial` for `let_go` on macOS.
     processor_time: ?std.Io.Duration = null,
     /// How many processes at once, the program itself among them. On Linux each thread counts as one.
     processes: ?u32 = null,

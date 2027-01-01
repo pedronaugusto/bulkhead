@@ -5,13 +5,24 @@ const own = @import("aegis").own;
 const plan_file = @import("plan.zig");
 const promise_file = @import("promise.zig");
 const report_file = @import("report.zig");
+const policy = @import("windows/policy.zig");
 const steps = @import("windows/steps.zig");
 const system = @import("windows/system.zig");
 
 pub const possible = true;
 pub const has_groups = false;
-/// Who may reach a folder is in the one it is made in, and the temporary one is this user's alone.
-pub const own_folder: std.Io.File.Permissions = .default_dir;
+
+/// Makes a folder that is this user's and the system's alone, with all that will be in it, whoever
+/// may change the one above it.
+pub fn makeFolder(arena: std.mem.Allocator, _: std.Io, path: []const u8) !void {
+    const name = try std.unicode.wtf8ToWtf16LeAllocZ(arena, try policy.named(arena, path));
+    // For the system, its administrators and whoever owns what is asked for, and nothing from above.
+    const rights = std.unicode.utf8ToUtf16LeStringLiteral("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)");
+    var descriptor: ?*anyopaque = null;
+    if (system.ConvertStringSecurityDescriptorToSecurityDescriptorW(rights, 1, &descriptor, null) == 0) return error.Refused;
+    defer _ = system.LocalFree(descriptor);
+    if (system.CreateDirectoryW(name, &.{ .descriptor = descriptor, .inherit = 0 }) == 0) return error.Refused;
+}
 
 /// The helper, as a path to start.
 pub const Program = struct {

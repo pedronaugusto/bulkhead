@@ -575,9 +575,9 @@ fn removeAfter(io: Io, base: []const u8) void {
 
 fn fill(arena: Allocator, io: Io, base: []const u8) !void {
     // A name that is there already is somebody's: made anew or not at all.
-    try Io.Dir.createDirAbsolute(io, base, system.own_folder);
+    try system.makeFolder(arena, io, base);
     errdefer removeAfter(io, base);
-    for ([_][]const u8{ "home", "root" }) |name| try Io.Dir.createDirAbsolute(io, try std.Io.Dir.path.join(arena, &.{ base, name }), system.own_folder);
+    for ([_][]const u8{ "home", "root" }) |name| try system.makeFolder(arena, io, try std.Io.Dir.path.join(arena, &.{ base, name }));
     const outside = try Io.Dir.createFileAbsolute(io, try std.Io.Dir.path.join(arena, &.{ base, "outside" }), .{ .exclusive = true });
     outside.close(io);
 }

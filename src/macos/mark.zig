@@ -3,6 +3,7 @@
 //! would be. So they are found whatever they have done with their parents, groups and sessions.
 const std = @import("std");
 const system = @import("system.zig");
+const Account = @import("account.zig").Account;
 const Allocator = std.mem.Allocator;
 const Process = system.Process;
 const Span = system.Span;
@@ -30,6 +31,10 @@ pub const Mark = struct {
     outside: *Numbers,
     /// Those that were told to go on since the last pause.
     going: *Numbers,
+    /// Those the program itself had stopped as a pause began. They are not told to go on after it.
+    kept: *Numbers,
+    /// What those that the looks for the limits found inside have taken of the processors.
+    account: *Account,
     /// How long there is a wait where all that is left is a process the system
     /// says nothing of, or where it does not say what runs at all.
     patience: Span = .literal("5s"),
@@ -40,8 +45,10 @@ pub const Mark = struct {
 
     pub fn make(arena: Allocator, base: []const u8) error{ OutOfMemory, NoCall }!Mark {
         if (!system.findSandboxCheck()) return error.NoCall;
-        const sets = try arena.create([3]Numbers);
+        const sets = try arena.create([4]Numbers);
         sets.* = @splat(.empty);
+        const account = try arena.create(Account);
+        account.* = .{ .memory = arena };
         return .{
             .own = try ownName(arena, base),
             .other = try arena.printSentinel("{s}.nowhere", .{std.Io.Dir.path.basename(base)}, 0),
@@ -51,6 +58,8 @@ pub const Mark = struct {
             .ended = &sets[0],
             .outside = &sets[1],
             .going = &sets[2],
+            .kept = &sets[3],
+            .account = account,
         };
     }
 
@@ -146,6 +155,9 @@ pub const Mark = struct {
         since: ?Span = null,
         /// When all inside were first told to stop.
         began: ?Span = null,
+        /// Whether it is for a pause before which nothing was held, so that what is stopped already
+        /// was stopped by the program.
+        fresh: bool = false,
         /// Whether the look before found all at rest.
         quiet: bool = false,
 
@@ -185,8 +197,13 @@ pub const Mark = struct {
     /// A call that no signal wakes, as a long write to a disk, is waited for as any other.
     /// `not_shown` also where there were others to stop all the while.
     pub fn stop(mark: Mark, wait: *Wait) Outcome {
-        if (wait.began == null) wait.began = now();
+        const is_first = wait.began == null;
+        if (is_first) wait.began = now();
         var seen = mark.look();
+        if (is_first and wait.fresh) {
+            mark.kept.* = .empty;
+            for (seen.inside) |process| if (state(process) == .stopped) mark.kept.set(@intCast(process));
+        }
         var idle = true;
         for (seen.inside) |process| {
             if (state(process) != .stopped) {
@@ -221,13 +238,14 @@ pub const Mark = struct {
         return false;
     }
 
-    /// Has all inside go on, each once: what one of them stops after that is its own. It is `done`
-    /// once a look was sure, as a stopped process starts no other.
+    /// Has all inside go on, each once: what one of them stops after that is its own, and so is what
+    /// was stopped before the pause. It is `done` once a look was sure, as a stopped process starts
+    /// no other.
     pub fn goOn(mark: Mark, wait: *Wait) Outcome {
         const seen = mark.look();
         for (seen.inside) |process| {
             const number: usize = @intCast(process);
-            if (mark.going.isSet(number)) continue;
+            if (mark.going.isSet(number) or mark.kept.isSet(number)) continue;
             mark.going.set(number);
             system.send(.CONT, .{ .one = process });
         }
@@ -236,32 +254,48 @@ pub const Mark = struct {
 
     pub const Taken = struct {
         memory: u64 = 0,
-        /// With that of the children they have waited for.
+        /// From the first look on, with that of those that have ended since.
         processor: system.Work = .fromRaw(0),
         processes: usize = 0,
     };
 
-    /// What all inside have taken by now, null where the system did not say what runs. Asked many
-    /// times a second, so it costs nothing for a process it found outside before: none comes inside
-    /// but by being started there. `look` takes nothing from before, as what it finds is ended.
+    /// What all inside have taken by now, null where the system did not say what runs, or there is no
+    /// memory to keep it in. Asked many times a second, so it costs nothing for a process it found
+    /// outside before: none comes inside but by being started there. `look` takes nothing from before, as what it finds is ended.
     pub fn taken(mark: Mark) ?Taken {
         const listed = mark.ask_all(mark.all) orelse return null;
         var sum: Taken = .{};
         var outside: Numbers = .empty;
         defer mark.outside.* = outside;
+        mark.account.open();
         for (listed) |process| {
             if (!isOther(process)) continue;
             const number: usize = @intCast(process);
-            const known = mark.outside.isSet(number);
-            const place = if (known) .outside else mark.where(process);
-            // Kept only of one that runs and that the system spoke of.
-            if (known or (place == .outside and state(process) != null)) outside.set(number);
-            if (place != .inside or state(process) == null) continue;
-            const usage = system.usageOf(process) orelse continue;
+            if (mark.outside.isSet(number)) {
+                outside.set(number);
+                continue;
+            }
+            const usage = system.usageOf(process);
+            const runs = state(process) != null;
+            // Nobody leaves, so one that was inside is asked nothing more. Also once it has ended:
+            // what it took is told of until it is waited for, and its name then says nothing.
+            const is_known = if (usage) |its| mark.account.isSame(process, its.began) else mark.account.has(process);
+            if (!is_known) {
+                const place = mark.where(process);
+                // Kept only of one that runs and that the system spoke of.
+                if (place == .outside and runs) outside.set(number);
+                if (place != .inside or !runs) continue;
+            }
+            const its = usage orelse {
+                mark.account.keep(process);
+                continue;
+            };
+            mark.account.add(.{ .process = process, .parent = system.parentOf(process), .began = its.began, .own = its.work, .children = its.children }) catch return null;
+            if (!runs) continue;
             sum.processes += 1;
-            sum.memory += usage.memory;
-            sum.processor = sum.processor.saturatingAdd(usage.work);
+            sum.memory += its.memory;
         }
+        sum.processor = mark.account.close() catch return null;
         return sum;
     }
 };

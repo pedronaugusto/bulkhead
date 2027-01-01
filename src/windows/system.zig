@@ -142,6 +142,9 @@ pub extern "kernel32" fn GetTempPathW(size: u32, name: [*]u16) callconv(.winapi)
 pub extern "kernel32" fn GetStdHandle(which: u32) callconv(.winapi) ?Handle;
 pub extern "kernel32" fn SetHandleInformation(handle: Handle, mask: u32, flags: u32) callconv(.winapi) i32;
 pub extern "kernel32" fn CreateEventW(security: ?*const SecurityAttributes, manual: i32, set: i32, name: ?[*:0]const u16) callconv(.winapi) ?Handle;
+pub extern "kernel32" fn CreateDirectoryW(name: [*:0]const u16, security: ?*const SecurityAttributes) callconv(.winapi) i32;
+pub extern "kernel32" fn LocalFree(memory: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+pub extern "advapi32" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: [*:0]const u16, revision: u32, descriptor: *?*anyopaque, size: ?*u32) callconv(.winapi) i32;
 pub extern "kernel32" fn CreateFileW(name: [*:0]const u16, access: u32, share: u32, security: ?*const SecurityAttributes, creation: u32, flags: u32, template: ?Handle) callconv(.winapi) Handle;
 pub extern "kernel32" fn ReadFile(file: Handle, buffer: [*]u8, size: u32, read: ?*u32, overlapped: ?*Overlapped) callconv(.winapi) i32;
 pub extern "kernel32" fn WriteFile(file: Handle, buffer: [*]const u8, size: u32, written: ?*u32, overlapped: ?*Overlapped) callconv(.winapi) i32;

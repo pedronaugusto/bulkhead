@@ -32,6 +32,12 @@ pub const walls = @import("tests_options").walls;
 /// one gap.
 pub const accepted: []const root.Accepted = if (builtin.target.os.tag == .windows) &.{.{ .partial = .given_to_every_package }} else &.{};
 
+/// As `accepted`, for a limit on the processor time.
+pub const accepted_time: []const root.Accepted = accepted ++ switch (builtin.target.os.tag) {
+    .macos => &[_]root.Accepted{.{ .partial = .let_go }},
+    else => &[_]root.Accepted{.{ .sampled = .processor_time }},
+};
+
 /// The program started, or a skip where this machine makes no walls.
 pub fn started(plan: root.Plan) !root.Started {
     var report: root.Report = .{};

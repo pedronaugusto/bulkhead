@@ -24,6 +24,14 @@ On Windows a `.bat` or `.cmd` is not started as the program: `error.BatchFile`. 
 hand its line to `cmd.exe`, which reads `&`, `|` and `%` in an argument as its own. To have a line
 read so, name `cmd.exe` as the program.
 
+On Linux a set-user-ID or set-group-ID bit is refused, `EPERM`, in the folders given to write too,
+on a folder as on a file. A program left there with one would later run with your rights and without
+walls. The internet's sockets alone can be made, and a pair of sockets only as a stream or as
+`SOCK_SEQPACKET`: a pair of datagrams is refused.
+
+On Linux before 5.19 nothing moves, and nothing gets a second name, from one folder to another, also
+within one given to write: `EXDEV`, for which most programs copy instead.
+
 On Windows a program that renames a file by a handle to its folder is refused, as Zig 0.17's
 standard library does, so `zig build` does not work inside. Renaming by path works. A folder given
 to read cannot be opened there by a call that wants only a folder and asks for its extended
@@ -96,23 +104,29 @@ started when you call `finish` or when your own program ends, however that happe
 
 | Promise | Linux | macOS | Windows |
 |---|---|---|---|
-| Only the folders named are read and written | yes | yes | in part: what the machine lets every app package read can be read too |
+| Only the folders named are read and written | yes | yes | in part: what the machine lets every app package read or write can be read or written too |
 | No network, this machine's own ports included | yes | yes | yes |
 | Nothing outlives the program | yes | yes | yes |
 | Running time | yes | yes | yes |
 | Memory | yes, with a control group | looked at in steps | yes |
-| Processes at once | yes, with a control group | none but the program: yes; more: looked at in steps | yes |
-| Processor time in all | looked at in steps, with a control group | looked at in steps | looked at in steps |
+| Processes at once | yes, with a control group; each thread counts as one | none but the program: yes; more: looked at in steps | yes |
+| Processor time in all | looked at in steps, with a control group | in part: looked at in steps, and what a process took after the last look at it is not counted where its parent let go of it | looked at in steps |
 | A share of the processors | yes, with a control group | no | yes |
 
 How each wall is made and proven is in [the design](docs/design.md).
 
 A limit looked at in steps can be passed for a moment before the program is ended. A plan that
-asks for one says that this will do (`Accepted.sampled`), or nothing is started.
+asks for one says that this will do (`Accepted.sampled`), or nothing is started. For a promise held
+in part it names the gap: `.partial = .let_go` for the processor time on macOS, and
+`.partial = .given_to_every_package` for the folders on Windows.
+
+On Windows the helper puts the program into its job right after it started it, suspended. A helper
+that is killed in between leaves that process there. It has run nothing, and never does.
 
 ## What the machine needs
 
-- **Linux**: user namespaces that a program of the user's may make, and Landlock (Linux 5.13).
+- **Linux**: user namespaces that a program of the user's may make, and Landlock (Linux 5.13;
+  5.19 to move files between folders).
   Ubuntu refuses the first until an administrator allows it: to one program, by an AppArmor
   profile with `userns` for an installed helper (`Options.helper`), or to every program, by
   `kernel.apparmor_restrict_unprivileged_userns=0`. The limits marked "with a control

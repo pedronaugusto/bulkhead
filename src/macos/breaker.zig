@@ -7,7 +7,7 @@ const c = std.c;
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 255;
 
-const Way = enum { read, list, look, write, mode, privileged, link, move, connect, route, local, service, walls, arguments, signal, @"end-named", @"end-all", descriptor, transfer, leave, resolve };
+const Way = enum { read, list, look, write, mode, privileged, link, move, connect, route, local, service, walls, arguments, signal, @"end-named", @"end-all", descriptor, transfer, leave, resolve, collected, @"let-go" };
 
 pub fn main(init: std.process.Init) u8 {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch return untried_status;
@@ -59,7 +59,61 @@ pub fn main(init: std.process.Init) u8 {
         .transfer => transfer(what),
         .leave => leave(what),
         .resolve => resolve(init.io, what),
+        .collected => collected(number(u32, what) orelse return untried_status),
+        .@"let-go" => letGo(number(u32, what) orelse return untried_status),
     };
+}
+
+/// What the two below end with where all went as they wanted.
+const done_status = 3;
+
+/// Has a child take `milliseconds` of a processor, and waits for it only a good while after it ended.
+fn collected(milliseconds: u32) u8 {
+    var ends: [2]c.fd_t = undefined;
+    if (c.pipe(&ends) != 0) return untried_status;
+    const child = c.fork();
+    if (child < 0) return untried_status;
+    if (child == 0) {
+        spin(milliseconds);
+        c._exit(0);
+    }
+    _ = c.close(ends[1]);
+    // It reads the end of the pipe as the child ends.
+    var byte: [1]u8 = undefined;
+    _ = c.read(ends[0], &byte, 1);
+    nap(200);
+    if (c.waitpid(child, null, 0) != child) return untried_status;
+    nap(200);
+    return done_status;
+}
+
+/// Starts `count` processes that take 20 ms of a processor each, three at a time, and lets go of
+/// each at once.
+fn letGo(count: u32) u8 {
+    var ends: [2]c.fd_t = undefined;
+    if (c.pipe(&ends) != 0) return untried_status;
+    var byte: [1]u8 = .{0};
+    for (0..count) |number_started| {
+        if (number_started >= 3 and c.read(ends[0], &byte, 1) != 1) return untried_status;
+        const between = c.fork();
+        if (between < 0) return untried_status;
+        if (between == 0) {
+            if (c.fork() == 0) {
+                spin(20);
+                _ = c.write(ends[1], &byte, 1);
+            }
+            c._exit(0);
+        }
+        if (c.waitpid(between, null, 0) != between) return untried_status;
+    }
+    return done_status;
+}
+
+/// Takes `milliseconds` of a processor, however long that is by the clock.
+fn spin(milliseconds: u32) void {
+    var taken: c.timespec = .{ .sec = 0, .nsec = 0 };
+    while (@as(i128, taken.sec) * std.time.ns_per_s + taken.nsec < @as(i128, milliseconds) * std.time.ns_per_ms)
+        if (c.clock_gettime(.PROCESS_CPUTIME_ID, &taken) != 0) return;
 }
 
 /// 0 for a call that went through, else the system's number for it.

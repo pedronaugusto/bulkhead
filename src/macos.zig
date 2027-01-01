@@ -8,7 +8,11 @@ const report_file = @import("report.zig");
 
 pub const possible = true;
 pub const has_groups = false;
-pub const own_folder: std.Io.File.Permissions = .fromMode(0o700);
+
+/// Makes a folder that is this user's alone.
+pub fn makeFolder(_: std.mem.Allocator, io: std.Io, path: []const u8) !void {
+    try std.Io.Dir.createDirAbsolute(io, path, .fromMode(0o700));
+}
 
 /// The helper, as a path to start.
 pub const Program = struct {
@@ -50,7 +54,8 @@ pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, _: bool, report: *repo
         .processor => .{ .unavailable = .share_not_held },
         .hosts => .{ .unavailable = .unwritten },
         else => if (refused) |step| .{ .unavailable = cause(step) } else switch (promise) {
-            .memory, .processor_time => .sampled,
+            .memory => .sampled,
+            .processor_time => .{ .partial = .let_go },
             // To start no other at all is a wall. To start so many is counted.
             .processes => if (plan.limits.processes == 1) .enforced else .sampled,
             else => .enforced,

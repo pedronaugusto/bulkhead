@@ -6,7 +6,10 @@ const report_file = @import("report.zig");
 
 pub const possible = false;
 pub const has_groups = false;
-pub const own_folder: std.Io.File.Permissions = .default_dir;
+
+pub fn makeFolder(_: std.mem.Allocator, _: std.Io, _: []const u8) error{NoFolderOfItsOwn}!void {
+    return error.NoFolderOfItsOwn;
+}
 
 pub const Program = struct {
     path: []const u8,

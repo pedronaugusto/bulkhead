@@ -244,10 +244,8 @@ const Bounds = struct {
     limits: wire.Order.Limits,
     /// Whether what is inside has to be counted.
     counted: bool,
-    /// What was taken in all, and what the last look showed. What nobody waited for goes from the
-    /// second as it ends, and stays in the first.
-    spent: system.Work = .fromRaw(0),
-    shown: system.Work = .fromRaw(0),
+    /// What was taken before the program started.
+    before: system.Work = .fromRaw(0),
     /// Since when the system has not said what runs.
     uncounted: ?Span = null,
     /// How many wait to hear that nothing runs any more, and how many that all goes on.
@@ -268,7 +266,7 @@ const Bounds = struct {
             .counted = limits.memory != null or limits.processor_microseconds != null or several,
         };
         if (bounds.counted) {
-            bounds.shown = if (mark.taken()) |taken| taken.processor else .fromRaw(0);
+            bounds.before = if (mark.taken()) |taken| taken.processor else .fromRaw(0);
         }
         return bounds;
     }
@@ -298,10 +296,8 @@ const Bounds = struct {
             return if (time.saturatingSub(bounds.uncounted.?).compare(mark.patience) != .lt) error.NotCounted else null;
         };
         bounds.uncounted = null;
-        bounds.spent = bounds.spent.saturatingAdd(taken.processor.saturatingSub(bounds.shown));
-        bounds.shown = taken.processor;
         if (bounds.limits.memory) |most| if (taken.memory > most) return .memory;
-        if (bounds.limits.processor_microseconds) |most| if (bounds.spent.convertClamped(.microsecond, u64, .down).raw() >= most) return .processor_time;
+        if (bounds.limits.processor_microseconds) |most| if (taken.processor.saturatingSub(bounds.before).convertClamped(.microsecond, u64, .down).raw() >= most) return .processor_time;
         if (bounds.limits.processes) |most| if (taken.processes > most) return .processes;
         return null;
     }
@@ -310,7 +306,7 @@ const Bounds = struct {
         if (bounds.paused != null) return teller(.paused);
         // One that nobody waits for any more.
         bounds.answer(&bounds.resuming, .unpaused);
-        if (bounds.pausing == 0) bounds.wait = .{};
+        if (bounds.pausing == 0) bounds.wait = .{ .fresh = !bounds.held };
         bounds.pausing += 1;
         bounds.held = true;
     }

@@ -197,7 +197,7 @@ test "the processor time of a program ends it, and waiting takes none of it" {
         var plan = try place.plan(each[0], each[1]);
         plan.limits.processor_time = .fromMilliseconds(400);
         plan.limits.time = .fromSeconds(60);
-        plan.accept = &.{ .{ .partial = .given_to_every_package }, .{ .sampled = .processor_time } };
+        plan.accept = given_file.accepted_time;
         var program = try given_file.started(plan);
         defer program.deinit(io);
         _ = try program.child.wait(io);
@@ -214,7 +214,7 @@ test "a program has no more of the processors than its share" {
     plan.limits.processor = 10;
     plan.limits.time = .fromSeconds(2);
     plan.limits.processor_time = .fromMilliseconds(1000);
-    plan.accept = &.{ .{ .partial = .given_to_every_package }, .{ .sampled = .processor_time } };
+    plan.accept = given_file.accepted_time;
     var program = try given_file.started(plan);
     defer program.deinit(io);
     _ = try program.child.wait(io);
@@ -481,9 +481,53 @@ const Rights = extern struct { count: u32 = 1, low: u32 = 20, high: i32 = 0, hel
 extern "advapi32" fn OpenProcessToken(process: system.Handle, access: u32, token: *system.Handle) callconv(.winapi) i32;
 extern "advapi32" fn AdjustTokenPrivileges(token: system.Handle, none: i32, rights: *const Rights, size: u32, before: ?*Rights, length: ?*u32) callconv(.winapi) i32;
 
-test "a Windows with no room for more walls is not told of as one that is too old" {
+test "the folder of a start, and all in it, is this user's alone also where others may write in the one above" {
+    var place = try Place.make();
+    defer place.deinit();
+    const arena = place.arena.allocator();
+    const everybody = "*S-1-1-0:(OI)(CI)F";
+    try place.top.folder.dir.createDir(io, "shared", .default_dir);
+    const shared = try place.at("shared");
+    const granted = try std.process.run(arena, io, .{ .argv = &.{ "icacls.exe", shared, "/grant", everybody } });
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, granted.term);
+    try expect(try isEverybodys(&place, shared));
+
+    var report: root.Report = .{};
+    var program = root.start(std.testing.allocator, io, try place.plan("wait", "1000"), .{ .temporary = shared }, &report) catch |err| {
+        std.debug.print("{t}\n{f}", .{ err, report });
+        if (err != error.NotHeld or given_file.walls == .made) return err;
+        return error.SkipZigTest;
+    };
+    defer program.deinit(io);
+    for ([_][]const u8{ "", "\\home", "\\root", "\\root\\helper.exe", "\\outside" }) |name|
+        try expect(!try isEverybodys(&place, try arena.print("{s}{s}", .{ program.base, name })));
+}
+
+/// Whether the rights to what is at `path` name everybody.
+fn isEverybodys(place: *Place, path: []const u8) !bool {
+    const arena = place.arena.allocator();
+    const saved = try place.at("rights");
+    const ran = try std.process.run(arena, io, .{ .argv = &.{ "icacls.exe", path, "/save", saved } });
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+    const rights = try place.top.folder.dir.readFileAlloc(io, "rights", arena, .limited(1 << 16));
+    // Written in the system's own notation, two bytes to a character.
+    return std.mem.find(u8, rights, std.mem.sliceAsBytes(std.unicode.utf8ToUtf16LeStringLiteral(";WD)"))) != null;
+}
+
+test "a time longer than the system can count is no end, and the program runs" {
+    var place = try Place.make();
+    defer place.deinit();
+    var plan = try place.plan("exit", "3");
+    plan.limits.time = .fromSeconds(std.math.maxInt(i64));
+    var program = try given_file.started(plan);
+    defer program.deinit(io);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 3 }, try program.child.wait(io));
+    try std.testing.expectEqual(null, try program.over(io));
+}
+
+test "what a Windows refuses of the walls is told of as what it is, and as too old only where it is" {
     const plan: root.Plan = .{ .argv = &.{}, .cwd = "" };
-    for ([_]struct { u32, root.Cause }{ .{ 0x8007_05AA, .no_room_left }, .{ 0x8007_0032, .windows_too_old } }) |known| {
+    for ([_]struct { u32, root.Cause }{ .{ 0x8007_05AA, .no_room_left }, .{ 0x8007_0032, .windows_too_old }, .{ 0x8007_0005, .step_refused }, .{ 0x8007_000E, .step_refused } }) |known| {
         var report: root.Report = .{};
         @import("../windows.zig").answer(plan, steps.ofWalls(known[0]), false, &report);
         try std.testing.expectEqual(root.Answer{ .unavailable = known[1] }, report.answer(.files).?);

@@ -71,6 +71,7 @@ test {
         },
         .macos => {
             _ = @import("caller_test.zig");
+            _ = @import("macos/account_test.zig");
             _ = @import("macos/breaker_test.zig");
             _ = @import("macos/helper.zig");
             _ = @import("macos/start_test.zig");

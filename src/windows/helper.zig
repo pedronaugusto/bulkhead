@@ -57,7 +57,7 @@ fn carry(arena: Allocator, order: wire.Order, channel: pipe.End, began: u64) err
     var environment: ?system.Handle = null;
     const made = environments.create(specification.ptr, @intCast(specification.len), 0, &environment);
     if (made < 0) refuse(steps.ofWalls(@bitCast(made)), @bitCast(made));
-    const walls = environment orelse refuse(steps.walls, 0);
+    const walls = environment orelse refuse(steps.policy, 0);
 
     const cwd = try wide(arena, order.cwd);
     const variables = try variablesOf(arena, order);
@@ -69,13 +69,15 @@ fn carry(arena: Allocator, order: wire.Order, channel: pipe.End, began: u64) err
         system.ExitProcess(0);
     }
 
+    // No end where it is further off than the system counts.
+    const until = if (order.milliseconds) |milliseconds| began +| milliseconds *| units_in_millisecond else null;
     const process = start(try wide(arena, order.program), try command_line.of(arena, order.argv), .{ .walls = walls, .cwd = cwd, .variables = variables, .streams = ownStreams() }, held.handle, "the program's start");
     // This process holds the limits, so it is not to wait for a processor behind all that the
     // program starts. Only now, as the program takes over the class of a caller that runs behind
     // others. No wall rests on it.
     const high = 0x80;
     _ = system.SetPriorityClass(system.own_process, high);
-    var watch: Watch = .{ .job = held, .hold = .{ .job = held }, .process = process, .channel = channel, .limits = order.limits orelse .{}, .until = if (order.milliseconds) |span| began + span * units_in_millisecond else null };
+    var watch: Watch = .{ .job = held, .hold = .{ .job = held }, .process = process, .channel = channel, .limits = order.limits orelse .{}, .until = until };
     teller(.standing);
     watch.run();
 }
@@ -590,7 +592,7 @@ const Watch = struct {
         // One that nobody waits for any more.
         answer(&watch.pausing, .paused);
         if (watch.paused) |since| if (watch.until) |*until| {
-            until.* += now() - since;
+            until.* +|= now() - since;
         };
         watch.paused = null;
         if (watch.resuming == 0) watch.hold.refused = .{};

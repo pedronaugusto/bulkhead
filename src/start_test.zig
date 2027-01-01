@@ -189,7 +189,7 @@ test "the processor time of all together ends a program, and sleep takes none of
     var plan = shell(given, &argv, &folders, "(while :; do :; done) & while :; do :; done");
     plan.limits.processor_time = .fromMilliseconds(400);
     plan.limits.time = .fromSeconds(60);
-    plan.accept = &.{.{ .sampled = .processor_time }};
+    plan.accept = given_file.accepted_time;
     var busy = try started(plan);
     defer busy.deinit(io);
     const term = try busy.child.wait(io);

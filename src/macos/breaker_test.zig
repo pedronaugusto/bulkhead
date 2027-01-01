@@ -52,6 +52,9 @@ test "each way past the walls goes through outside, and is refused inside" {
     for ([_]Try{
         .{ "read", secret, .PERM },
         .{ "look", secret, .PERM },
+        // The same file below a folder of the system's own, which is given.
+        .{ "read", try place.text("/System/Volumes/Data{s}", .{secret}), .PERM },
+        .{ "list", try place.text("/System/Volumes/Data{s}", .{try place.at("outside")}), .PERM },
         .{ "read", try place.at("given/way out"), .PERM },
         .{ "list", try place.at("."), .PERM },
         .{ "list", try place.at("outside"), .PERM },
