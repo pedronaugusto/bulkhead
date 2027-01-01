@@ -79,7 +79,7 @@ test {
         .windows => {
             _ = @import("windows/breaker_test.zig");
             _ = @import("windows/caller_test.zig");
-            _ = @import("windows/helper.zig");
+            _ = @import("windows/helper_test.zig");
             _ = @import("windows/policy_test.zig");
             _ = @import("windows/start_test.zig");
             _ = @import("windows/threads_test.zig");

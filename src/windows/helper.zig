@@ -2,7 +2,6 @@
 //! limits and ends as it ended. All inside is in a job that this process alone has a handle of, so
 //! the system ends all of it with this process, however that is ended.
 const std = @import("std");
-const aegis = @import("aegis");
 const Allocator = std.mem.Allocator;
 const command_line = @import("command_line.zig");
 const inside = @import("inside.zig");
@@ -20,7 +19,7 @@ pub const refused_status = 125;
 const ended_status = 1;
 
 const no_memory = "memory for the set-up";
-var teller: wire.Tell = undefined;
+pub var teller: wire.Tell = undefined;
 
 /// Carries `order` out, and ends this process as the program ends. Once the caller has closed
 /// `channel`, or has ended, all inside is ended.
@@ -192,14 +191,14 @@ fn ownStreams() [3]system.Handle {
 }
 
 /// All that runs behind the walls of one start.
-const Job = struct {
+pub const Job = struct {
     handle: system.Handle,
     /// Says that memory was refused.
     port: system.Handle,
     /// How long there is a wait for an answer that the system refuses.
     patience: u64 = 5000 * units_in_millisecond,
 
-    fn make(limits: wire.Order.Limits) Job {
+    pub fn make(limits: wire.Order.Limits) Job {
         const step = "job, which holds all that runs inside";
         const handle = system.CreateJobObjectW(null, null) orelse failed(step);
         var given = std.mem.zeroes(system.ExtendedLimits);
@@ -226,7 +225,7 @@ const Job = struct {
     }
 
     /// What all inside has taken, and how many it is. Null where the system did not say.
-    fn counted(job: Job) ?system.Accounting {
+    pub fn counted(job: Job) ?system.Accounting {
         var count: system.Accounting = undefined;
         return if (system.QueryInformationJobObject(job.handle, system.job.accounting, &count, @sizeOf(system.Accounting), null) != 0) count else null;
     }
@@ -248,7 +247,7 @@ const Job = struct {
     /// nothing that is inside, so what it says is there is there, held in a call to the system: to
     /// return before it is gone would be to say of something that runs that it has ended. Who will
     /// not wait for it cancels the wait on the caller's side.
-    fn end(job: Job) bool {
+    pub fn end(job: Job) bool {
         var refused: Refused = .{};
         while (true) : (system.Sleep(1)) {
             // Each time, for one that was being started as the last one went out.
@@ -298,7 +297,7 @@ const Refused = struct {
 
 /// What is stopped of all inside, for a pause: threads, as one can be put into a process whose
 /// others are stopped already.
-const Hold = struct {
+pub const Hold = struct {
     job: Job,
     stopped: std.ArrayList(Stopped) = .empty,
     /// How many looks in a row found nothing to do.
@@ -338,7 +337,7 @@ const Hold = struct {
         }
     };
 
-    const gpa = std.heap.page_allocator;
+    pub const gpa = std.heap.page_allocator;
 
     /// What came of a try to have all inside stopped, or go on.
     const Outcome = enum {
@@ -354,7 +353,7 @@ const Hold = struct {
     /// Stops all inside. A thread at rest makes no other, so it is `done` once two looks in a row
     /// found none that is new and all at rest: two, as the last of them may have made another just
     /// before, after the system's list was made.
-    fn stop(hold: *Hold) Outcome {
+    pub fn stop(hold: *Hold) Outcome {
         const began = now();
         // Not for ever: the limits of one that starts others as fast are seen to in between.
         while (true) {
@@ -469,7 +468,7 @@ const Hold = struct {
     }
 
     /// Has each thread that was stopped go on, once: what the program stopped itself stays so.
-    fn goOn(hold: *Hold) Outcome {
+    pub fn goOn(hold: *Hold) Outcome {
         hold.quiet = 0;
         hold.waiting = null;
         var at: usize = 0;
@@ -489,7 +488,7 @@ const Hold = struct {
 };
 
 /// What the helper waits on once the program runs.
-const Watch = struct {
+pub const Watch = struct {
     job: Job,
     process: system.Handle,
     channel: pipe.End,
@@ -555,7 +554,7 @@ const Watch = struct {
     /// itself: a program goes on with fewer of the first, and is ended for the second. `NotCounted`
     /// where the system has not said what was taken for as long as `job.patience`: once alone may
     /// be for want of memory, and is no reason to end a program.
-    fn passed(watch: *Watch) error{NotCounted}!?wire.Word.Limit {
+    pub fn passed(watch: *Watch) error{NotCounted}!?wire.Word.Limit {
         if (watch.paused != null) {
             watch.uncounted = .{};
             return null;
@@ -659,7 +658,7 @@ fn variablesOf(arena: Allocator, order: wire.Order) ![:0]const u16 {
 }
 
 const units_in_microsecond = 10;
-const units_in_millisecond = 1000 * units_in_microsecond;
+pub const units_in_millisecond = 1000 * units_in_microsecond;
 /// How long the limits are not looked at, at the most.
 const limits_step = 25 * units_in_millisecond;
 
@@ -668,115 +667,4 @@ fn now() u64 {
     var time: u64 = 0;
     _ = system.QueryUnbiasedInterruptTime(&time);
     return time;
-}
-
-/// For the tests below: a job that holds one process, which waits for a minute.
-const Held = struct {
-    job: Job,
-    process: aegis.own.OwnedIo(std.process.Child, end),
-
-    fn end(process: *std.process.Child, io: std.Io) void {
-        process.kill(io);
-    }
-
-    fn make() !Held {
-        const nobody = struct {
-            fn tell(_: wire.Word) void {}
-        };
-        teller = &nobody.tell;
-        const job: Job = .make(.{});
-        var process = try std.process.spawn(std.testing.io, .{ .argv = &.{ "ping.exe", "-n", "60", "127.0.0.1" }, .stdin = .ignore, .stdout = .ignore });
-        errdefer process.kill(std.testing.io);
-        try std.testing.expect(system.AssignProcessToJobObject(job.handle, process.id.?) != 0);
-        return .{ .job = job, .process = .init(process) };
-    }
-
-    fn deinit(held: *Held) void {
-        held.process.deinit(std.testing.io);
-        _ = system.CloseHandle(held.job.handle);
-    }
-
-    /// The same, by a handle that has the right to `access` alone.
-    fn only(handle: system.Handle, access: u32) !system.Handle {
-        var other: system.Handle = undefined;
-        try std.testing.expect(system.DuplicateHandle(system.own_process, handle, system.own_process, &other, access, 0, 0) != 0);
-        return other;
-    }
-};
-
-test "an end whose count the system refuses is not shown, and a limit it is refused for is not taken for kept" {
-    var held: Held = try .make();
-    defer held.deinit();
-    const to_end = 0x8;
-    var job = held.job;
-    job.handle = try Held.only(held.job.handle, to_end);
-    defer _ = system.CloseHandle(job.handle);
-    job.patience = 100 * units_in_millisecond;
-    var watch: Watch = .{ .job = job, .hold = .{ .job = job }, .process = held.process.borrow().id.?, .channel = undefined, .limits = .{ .processor_microseconds = 1 << 40 }, .until = null };
-    // Once is not for long enough.
-    try std.testing.expectEqual(null, try watch.passed());
-    system.Sleep(150);
-    try std.testing.expectError(error.NotCounted, watch.passed());
-    try std.testing.expectEqual(1, held.job.counted().?.active);
-    // Nor does a pause end the program for want of a list.
-    var hold: Hold = .{ .job = job };
-    defer hold.stopped.deinit(Hold.gpa);
-    try std.testing.expectEqual(.unfinished, hold.stop());
-    system.Sleep(150);
-    try std.testing.expectEqual(.not_shown, hold.stop());
-    try std.testing.expectEqual(1, held.job.counted().?.active);
-    try std.testing.expect(!job.end());
-    // It was ended all the same, and who may count sees it.
-    try std.testing.expect(held.job.end());
-}
-
-test "a pause that still finds others to stop once its time is over is not shown" {
-    var held: Held = try .make();
-    defer held.deinit();
-    var hold: Hold = .{ .job = held.job };
-    // The first look finds the threads of the process, and by then the time is over.
-    hold.job.patience = 0;
-    defer hold.stopped.deinit(Hold.gpa);
-    try std.testing.expectEqual(.not_shown, hold.stop());
-    try std.testing.expect(hold.stopped.items.len != 0);
-    try std.testing.expectEqual(.done, hold.goOn());
-}
-
-test "one that is refused to go on is told of, until it has ended" {
-    var held: Held = try .make();
-    defer held.deinit();
-    var hold: Hold = .{ .job = held.job };
-    defer hold.stopped.deinit(Hold.gpa);
-    // Asked again until it is told, as `settle` does: a look may take longer than the limits are
-    // left alone.
-    const first = while (true) {
-        const outcome = hold.stop();
-        if (outcome != .unfinished) break outcome;
-    };
-    try std.testing.expectEqual(.done, first);
-    try std.testing.expect(hold.stopped.items.len != 0);
-    hold.refused = .{};
-    hold.job.patience = 100 * units_in_millisecond;
-    // By this one it may be waited for and no more.
-    const whole = hold.stopped.items[0].handle;
-    hold.stopped.items[0].handle = try Held.only(whole, 0x0010_0000);
-    const last = while (true) : (system.Sleep(1)) {
-        const outcome = hold.goOn();
-        if (outcome != .unfinished) break outcome;
-    };
-    try std.testing.expectEqual(.not_shown, last);
-    try std.testing.expectEqual(1, hold.stopped.items.len);
-    // Told to stop once, so once is enough.
-    try std.testing.expectEqual(1, system.ResumeThread(whole));
-    _ = system.CloseHandle(whole);
-    try std.testing.expect(held.job.end());
-    // The job counts a process no longer a moment before its threads are told of as ended. Each
-    // time it is asked to go on the wait begins anew.
-    hold.refused = .{};
-    hold.job.patience = 5000 * units_in_millisecond;
-    const after = while (true) : (system.Sleep(1)) {
-        const outcome = hold.goOn();
-        if (outcome != .unfinished) break outcome;
-    };
-    try std.testing.expectEqual(.done, after);
 }

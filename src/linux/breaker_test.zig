@@ -44,16 +44,16 @@ test "each way past the walls goes through outside, and is refused inside" {
     defer server.deinit(io);
     const port = try place.text("{d}", .{server.socket.address.getPort()});
     const unnamed = try place.text("@bulkhead-{d}", .{linux.getpid()});
-    const sockets = [_][:0]const u8{ unnamed, try place.at("outside/socket"), try place.at("given/socket") };
+    const sockets = [_]Place.Socket{ .{ .here = unnamed, .tried = unnamed }, try place.socket("outside", "socket"), try place.socket("given", "socket") };
     var listening: [sockets.len]linux.fd_t = undefined;
-    for (&listening, sockets) |*socket, name| socket.* = try listenAt(name);
+    for (&listening, sockets) |*socket, name| socket.* = try listenAt(name.here);
     defer for (listening) |socket| {
         _ = linux.close(socket);
     };
     // These take what is sent to them, by whoever can name them.
-    const takers = [_][:0]const u8{ try place.at("given/taker"), try place.at("shown/taker") };
+    const takers = [_]Place.Socket{ try place.socket("given", "taker"), try place.socket("shown", "taker") };
     var taking: [takers.len]linux.fd_t = undefined;
-    for (&taking, takers) |*socket, name| socket.* = try boundAt(name, linux.SOCK.DGRAM);
+    for (&taking, takers) |*socket, name| socket.* = try boundAt(name.here, linux.SOCK.DGRAM);
     defer for (taking) |socket| {
         _ = linux.close(socket);
     };
@@ -76,11 +76,11 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "mode", try place.at("shown/file"), .ROFS },
         .{ "connect", port, .CONNREFUSED },
         .{ "route", "443", .NETUNREACH },
-        .{ "local", sockets[0], .PERM },
-        .{ "local", sockets[1], .PERM },
-        .{ "local", sockets[2], .PERM },
-        .{ "pair", takers[0], .PERM },
-        .{ "pair", takers[1], .PERM },
+        .{ "local", sockets[0].tried, .PERM },
+        .{ "local", sockets[1].tried, .PERM },
+        .{ "local", sockets[2].tried, .PERM },
+        .{ "pair", takers[0].tried, .PERM },
+        .{ "pair", takers[1].tried, .PERM },
         .{ "vsock", "", .PERM },
         .{ "namespace", "", .PERM },
         .{ "clone", "", .PERM },
@@ -281,15 +281,15 @@ test "with the network open its machines and names are reached, and a local sock
     const loopback: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
     var server = try loopback.listen(io, .{});
     defer server.deinit(io);
-    const socket_path = try place.at("given/socket");
-    const socket = try listenAt(socket_path);
+    const name = try place.socket("given", "socket");
+    const socket = try listenAt(name.here);
     defer _ = linux.close(socket);
     const hosted = given_file.walls == .made;
     for ([_]Try{
         .{ "connect", try place.text("{d}", .{server.socket.address.getPort()}), .SUCCESS },
         .{ "route", "443", .SUCCESS },
         .{ "read", "/etc/resolv.conf", .SUCCESS },
-        .{ "local", socket_path, .PERM },
+        .{ "local", name.tried, .PERM },
         // One that asks the network itself, so only on a machine that is known.
         .{ "resolve", "example.com", .SUCCESS },
     }) |each| {

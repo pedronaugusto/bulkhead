@@ -36,9 +36,9 @@ test "each way past the walls goes through outside, and is refused inside" {
     var server = try loopback.listen(io, .{});
     defer server.deinit(io);
     const port = try place.text("{d}", .{server.socket.address.getPort()});
-    const sockets = [_][:0]const u8{ try place.at("outside/socket"), try place.at("given/socket") };
+    const sockets = [_]Place.Socket{ try place.socket("outside", "socket"), try place.socket("given", "socket") };
     var listening: [sockets.len]c.fd_t = undefined;
-    for (&listening, sockets) |*socket, name| socket.* = try listenAt(name);
+    for (&listening, sockets) |*socket, name| socket.* = try listenAt(name.here);
     defer for (listening) |socket| {
         _ = c.close(socket);
     };
@@ -69,8 +69,8 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "privileged", try place.at("given/tool"), .PERM },
         .{ "connect", port, .PERM },
         .{ "route", "443", .PERM },
-        .{ "local", sockets[0], .PERM },
-        .{ "local", sockets[1], .PERM },
+        .{ "local", sockets[0].tried, .PERM },
+        .{ "local", sockets[1].tried, .PERM },
         .{ "local", resolver, .PERM },
         .{ "service", service, .PERM },
         .{ "walls", "", .PERM },
@@ -86,8 +86,7 @@ test "each way past the walls goes through outside, and is refused inside" {
         const way, const what, const wanted = each;
         const outside = try place.outside(way, what);
         // The name it made there.
-        place.top.folder.dir.deleteFile(io, "a second name") catch {};
-        std.Io.Dir.cwd().deleteFile(io, "a second name") catch {};
+        place.top.folder.dir.deleteFile(io, "given/a second name") catch {};
         const inside = try place.inside(try place.plan(way, what));
         if (outside == 0 and inside == @backingInt(wanted)) continue;
         failed += 1;
@@ -163,15 +162,15 @@ test "with the network open its machines and names are reached, and a local sock
     const loopback: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
     var server = try loopback.listen(io, .{});
     defer server.deinit(io);
-    const socket_path = try place.at("given/socket");
-    const socket = try listenAt(socket_path);
+    const name = try place.socket("given", "socket");
+    const socket = try listenAt(name.here);
     defer _ = c.close(socket);
     const hosted = given_file.walls == .made;
     for ([_]Try{
         .{ "connect", try place.text("{d}", .{server.socket.address.getPort()}), .SUCCESS },
         .{ "route", "443", .SUCCESS },
         .{ "local", resolver, .SUCCESS },
-        .{ "local", socket_path, .PERM },
+        .{ "local", name.tried, .PERM },
         // One that asks the network itself, so only on a machine that is known.
         .{ "resolve", "example.com", .SUCCESS },
     }) |each| {
