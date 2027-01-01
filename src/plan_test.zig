@@ -75,6 +75,19 @@ test "a plan that does not say one thing whole is refused by name" {
     }
 }
 
+test "a program that Windows would hand to its shell is refused there, and is any other name elsewhere" {
+    for ([_][]const u8{ "/work/make.bat", "/work/MAKE.Cmd", "/work/make.cmd.", "/work/make.bat ", "/work/make.cmd. ." }) |name| {
+        errdefer std.debug.print("{s}\n", .{name});
+        try expect(plan_file.isBatchFile(name));
+    }
+    for ([_][]const u8{ "/work/make.exe", "/work/make", "/work/bat", "/work/cmd", "/work/make.cmd.exe", "/work.cmd/make" }) |name| {
+        errdefer std.debug.print("{s}\n", .{name});
+        try expect(!plan_file.isBatchFile(name));
+    }
+    const plan = with(.{ .argv = @as([]const []const u8, &.{ top ++ "/work/make.cmd", "a & b" }) });
+    if (builtin.target.os.tag == .windows) try std.testing.expectError(error.BatchFile, plan.check()) else try plan.check();
+}
+
 test "a folder to read is refused inside one to write, and not the other way round" {
     const outer: plan_file.Folder = .{ .path = top ++ "/work", .access = .write };
     const inner: plan_file.Folder = .{ .path = top ++ "/work/project", .access = .read };

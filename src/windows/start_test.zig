@@ -119,16 +119,29 @@ test "what a program says goes to the stream it was given" {
 test "a program that is no program, or is not there, is named before anything is started" {
     var place = try Place.make();
     defer place.deinit();
-    try place.top.folder.dir.writeFile(io, .{ .sub_path = "given/script.cmd", .data = "@exit 0\r\n" });
+    try place.top.folder.dir.writeFile(io, .{ .sub_path = "given/script", .data = "@exit 0\r\n" });
     // Its walls are there to be had, or the rest says nothing.
     try std.testing.expectEqual(0, try place.inside(try place.plan("exit", "0")));
-    for ([_][]const u8{ "given/none.exe", "given/script.cmd", "given" }) |name| {
+    for ([_][]const u8{ "given/none.exe", "given/script", "given" }) |name| {
         errdefer std.debug.print("{s}\n", .{name});
         var plan = try place.plan("exit", "0");
         plan.argv = &.{try place.at(name)};
         var report: root.Report = .{};
         try std.testing.expectError(error.ProgramNotFound, root.start(std.testing.allocator, io, plan, .{}, &report));
     }
+}
+
+test "a file for the system's shell is refused by its name, also where it begins as a program does" {
+    var place = try Place.make();
+    defer place.deinit();
+    // Its walls are there to be had, or the rest says nothing.
+    try std.testing.expectEqual(0, try place.inside(try place.plan("exit", "0")));
+    try place.top.folder.dir.writeFile(io, .{ .sub_path = "given/script.cmd", .data = "MZ 2>nul\r\n@echo ran> \"%~dp0ran\"\r\n" });
+    var plan = try place.plan("exit", "0");
+    plan.argv = &.{ try place.at("given/script.cmd"), "a & b" };
+    var report: root.Report = .{};
+    try std.testing.expectError(error.BatchFile, root.start(std.testing.allocator, io, plan, .{}, &report));
+    try std.testing.expectError(error.FileNotFound, place.top.folder.dir.access(io, "given/ran", .{}));
 }
 
 test "what a program left running ends with it" {

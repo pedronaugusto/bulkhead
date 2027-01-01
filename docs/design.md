@@ -145,6 +145,10 @@ started where the newer kind is missing.
   job and then runs: a job named in the call that starts it is passed over behind these walls.
 - At each start the helper first starts itself inside, to prove the walls.
 
+- **A `.bat` or `.cmd`** is refused by its name. The system hands its line to `cmd.exe`, and what
+  quotes an argument for a program does not for that shell. To quote for it takes knowing how the
+  file itself uses what it is given. So whoever wants the shell names it, and writes its line.
+
 A program that renames a file by a handle to its folder is refused, as Zig 0.17's standard library
 does. By path it works.
 

@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- On Windows a plan whose program is a `.bat` or `.cmd` is refused by name, `error.BatchFile`, by `Plan.check` already. The start went by the file's first two bytes alone, so an ordinary one was `error.ProgramNotFound`, and one that begins as a program does was handed to the system.
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

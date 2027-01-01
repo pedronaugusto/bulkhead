@@ -86,8 +86,7 @@ pub fn reached(port: u16) bool {
 }
 
 /// Why `program` cannot be run here, as the system answers, and 0 where it can. A script is run by
-/// another program, which has to be named: what the system does for `.cmd` by itself reads the
-/// arguments as commands.
+/// another program, which has to be named. `.cmd` and `.bat` are refused by their name before.
 fn runnable(program: [:0]const u16) u32 {
     const file = system.CreateFileW(program, to_read | 0x20000000, everyone_may, null, 3, 0, null);
     if (file == system.invalid) return system.GetLastError();

@@ -50,6 +50,7 @@ pub const Plan = struct {
         if (plan.argv.len == 0) return error.NoProgram;
         if (!isPlain(plan.argv[0])) return error.PathNotPlain;
         for (plan.argv) |argument| if (hasNul(argument)) return error.NulInText;
+        if (builtin.target.os.tag == .windows and isBatchFile(plan.argv[0])) return error.BatchFile;
 
         for (plan.folders, 0..) |folder, at| {
             if (!isPlain(folder.path)) return error.PathNotPlain;
@@ -86,6 +87,10 @@ pub const Plan = struct {
 pub const PlanError = error{
     /// `argv` is empty.
     NoProgram,
+    /// On Windows, the program is a `.bat` or `.cmd`. The system would hand its line to `cmd.exe`,
+    /// which reads `&`, `|` and `%` in an argument as its own. To have a line read so, name
+    /// `cmd.exe` as the program.
+    BatchFile,
     /// A path is relative, or has a part that is `.`, `..` or empty.
     PathNotPlain,
     /// `cwd` is in none of the folders given.
@@ -231,6 +236,14 @@ fn isSame(a: []const u8, b: []const u8) bool {
         if (std.ascii.toLower(one) != std.ascii.toLower(other)) return false;
     }
     return true;
+}
+
+/// Whether Windows would run `path` by `cmd.exe`: that goes by the name's end alone, whatever the
+/// file holds, and a dot or a space after it is no part of the name. Apart from `check` for the
+/// tests.
+pub fn isBatchFile(path: []const u8) bool {
+    const name = std.mem.trimEnd(u8, path, ". ");
+    return std.ascii.endsWithIgnoreCase(name, ".bat") or std.ascii.endsWithIgnoreCase(name, ".cmd");
 }
 
 /// Whether `path` is absolute and has no part that leads anywhere but down. On Windows one that

@@ -20,6 +20,10 @@ Each of these is refused by name, before anything is started. None is answered b
 - **A list of hosts.** `Network.hosts` is `unwritten` on every system. The network is closed or
   open, and on Windows closed alone.
 
+On Windows a `.bat` or `.cmd` is not started as the program: `error.BatchFile`. The system would
+hand its line to `cmd.exe`, which reads `&`, `|` and `%` in an argument as its own. To have a line
+read so, name `cmd.exe` as the program.
+
 On Windows a program that renames a file by a handle to its folder is refused, as Zig 0.17's
 standard library does, so `zig build` does not work inside. Renaming by path works. A folder given
 to read cannot be opened there by a call that wants only a folder and asks for its extended
