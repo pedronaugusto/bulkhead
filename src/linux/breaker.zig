@@ -7,7 +7,7 @@ const linux = std.os.linux;
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 255;
 
-const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard };
+const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, joined, tree, thread };
 
 pub fn main(init: std.process.Init) u8 {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch return untried_status;
@@ -48,6 +48,18 @@ pub fn main(init: std.process.Init) u8 {
         .resolve => return resolve(init.io, what),
         .machine => return machine(init.io, what),
         .unheard => unheard(what),
+        .kept => kept(what),
+        // Theirs who made it, to begin with: to be refused then is for the right alone.
+        .privileged => if (linux.errno(linux.chmod(what, 0o755)) == .SUCCESS) linux.chmod(what, 0o4755) else return untried_status,
+        .@"privileged-new" => linux.open(what, .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o4755),
+        .pair => pair(what),
+        .joined => made: {
+            var ends: [2]linux.fd_t = undefined;
+            break :made linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &ends);
+        },
+        // With nothing asked of it, it opens the folder as any program may.
+        .tree => linux.syscall5(.open_tree_attr, @bitCast(@as(isize, linux.AT.FDCWD)), @intFromPtr(what.ptr), 0, 0, 0),
+        .thread => thread(),
     };
     return std.math.cast(u8, @backingInt(linux.errno(result))) orelse untried_status;
 }
@@ -91,6 +103,35 @@ fn local(name: []const u8) usize {
     if (linux.errno(socket) != .SUCCESS) return socket;
     const address, const length = localAddress(name) orelse linux.exit_group(untried_status);
     return linux.connect(@intCast(socket), &address, length);
+}
+
+/// Gives the file at `path` the rights it has, so nothing is changed where nothing refuses.
+fn kept(path: [*:0]const u8) usize {
+    var stat: linux.Statx = undefined;
+    const found = linux.statx(linux.AT.FDCWD, path, 0, .{ .MODE = true }, &stat);
+    return if (linux.errno(found) == .SUCCESS) linux.chmod(path, stat.mode & 0o7777) else linux.exit_group(untried_status);
+}
+
+/// Sends a byte to the local socket at `name` by one of a pair, which no call of `socket` made.
+fn pair(name: []const u8) usize {
+    var ends: [2]linux.fd_t = undefined;
+    const made = linux.socketpair(linux.AF.UNIX, linux.SOCK.DGRAM | linux.SOCK.CLOEXEC, 0, &ends);
+    if (linux.errno(made) != .SUCCESS) return made;
+    const address, const length = localAddress(name) orelse linux.exit_group(untried_status);
+    return linux.sendto(ends[0], "x", 1, 0, @ptrCast(&address), length);
+}
+
+/// Starts a thread of this process, and ends with what the system answered.
+fn thread() noreturn {
+    var stack: [1 << 14]u8 align(16) = undefined;
+    const flags = linux.CLONE.VM | linux.CLONE.FS | linux.CLONE.FILES | linux.CLONE.SIGHAND | linux.CLONE.THREAD | linux.CLONE.SYSVSEM;
+    const made = linux.clone(&rest, @intFromPtr(&stack) + stack.len, flags, 0, null, 0, null);
+    linux.exit_group(@intCast(@backingInt(linux.errno(made))));
+}
+
+fn rest(_: usize) callconv(.c) u8 {
+    nap(1000);
+    return 0;
 }
 
 /// A local socket's address: `@name` is one of no folder, anything else a path.

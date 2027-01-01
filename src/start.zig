@@ -275,8 +275,9 @@ pub const Started = struct {
         if (try started.ask(io, .pause)) return error.NotShownToPause;
     }
 
-    /// Has a paused program go on, and with it what it had stopped by itself before the pause.
-    /// Where nothing is paused it does nothing.
+    /// Has a paused program go on. What it had stopped by itself before the pause stays so; on Linux
+    /// and macOS only where the system said which processes those were as the pause was asked for,
+    /// and else they go on with the others. Where nothing is paused it does nothing.
     pub fn unpause(started: *Started, io: Io) UnpauseError!void {
         if (try started.ask(io, .unpause)) return error.NotShownToUnpause;
     }
@@ -334,11 +335,12 @@ pub const Started = struct {
     /// this process, the folder stays, and `deinit` does not wait again. The same goes for a
     /// program on macOS that starts others faster than they are found and ended there.
     pub fn finish(started: *Started, io: Io) FinishError!void {
-        if (system.tells_of_end) if (started.channel) |*channel| {
-            // Closed, it could say nothing more. One that has ended takes nothing, and is heard out.
+        if (started.channel) |*channel| {
+            // Closed, it could say nothing more: not what all was ended for, nor that it could not
+            // show the end. One that has ended takes nothing, and is heard out.
             channel.borrow().writeStreamingAll(io, &.{@backingInt(wire.Ask.end)}) catch |err| if (err == error.Canceled) return started.leave(io);
             started.hearOut(io) catch return started.leave(io);
-        };
+        }
         started.close(io);
         // The helper ends last of all.
         _ = started.child.wait(io) catch |err| {
@@ -360,7 +362,6 @@ pub const Started = struct {
 
     /// Takes in all the helper says until it has ended, where it may have more to say.
     fn hearOut(started: *Started, io: Io) Io.Cancelable!void {
-        if (!system.tells_of_end) return;
         while (true) started.listen(io) catch |err| switch (err) {
             error.HelperFailed => return,
             error.Canceled => |e| return e,
@@ -523,9 +524,9 @@ fn countOf(comptime unit: units.Unit, time: Io.Duration) u64 {
 fn resolve(arena: Allocator, io: Io, plan: Plan) StartError!Plan {
     var resolved = plan;
     const folders = try arena.dupe(plan_file.Folder, plan.folders);
-    for (folders) |*folder| folder.path = try follow(arena, io, folder.path);
+    for (folders) |*folder| folder.path = try followFolder(arena, io, folder.path);
     resolved.folders = folders;
-    resolved.cwd = try follow(arena, io, plan.cwd);
+    resolved.cwd = try followFolder(arena, io, plan.cwd);
     return resolved;
 }
 
@@ -537,6 +538,13 @@ fn findProgram(arena: Allocator, io: Io, path: []const u8) StartError![]const u8
         else => |e| return e,
     };
     return std.Io.Dir.path.join(arena, &.{ folder, std.Io.Dir.path.basename(path) });
+}
+
+/// Where the links at `path` lead, which is a folder.
+fn followFolder(arena: Allocator, io: Io, path: []const u8) StartError![]const u8 {
+    const led_to = try follow(arena, io, path);
+    const stat = Io.Dir.cwd().statFile(io, led_to, .{}) catch |err| return if (err == error.Canceled) error.Canceled else error.FolderNotFound;
+    return if (stat.kind == .directory) led_to else error.FolderNotFound;
 }
 
 fn follow(arena: Allocator, io: Io, path: []const u8) StartError![]const u8 {

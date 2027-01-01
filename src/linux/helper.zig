@@ -278,11 +278,17 @@ fn middle(steps: Steps, arena: Allocator, order: wire.Order, line: Line, alive: 
     steps.pass("namespace: IPC's, the names' and the cgroups'", system.leaveNamespaces(system.clone.ipc | system.clone.names | system.clone.groups));
     // New rights may have taken it back.
     dieWith(alive);
+    // Held by this process alone, so that the one it starts sees this one's end and not another's.
+    var own: [2]system.File = undefined;
+    steps.pass("a pipe of the middle one's", system.pipe(&own));
     const forked = system.fork();
     steps.pass("the first process inside", forked);
     const first = forked.process();
-    if (first == 0) inside(steps, arena, order, .{ .file = outside, .network = network }, line, alive);
-    for ([_]system.File{ steps.to, line.ended, line.asks, line.answers }) |others| system.close(others);
+    if (first == 0) {
+        for ([_]system.File{ own[1], alive }) |others| system.close(others);
+        inside(steps, arena, order, .{ .file = outside, .network = network }, line, own[0]);
+    }
+    for ([_]system.File{ steps.to, line.ended, line.asks, line.answers, own[0] }) |others| system.close(others);
     while (true) {
         const signal = system.nextSignal(null).?;
         if (signal != .CHLD) {
@@ -303,7 +309,8 @@ const Outside = struct {
     network: []const u8,
 };
 
-/// The namespace's first process: builds the root, starts the program and stays to its end.
+/// The namespace's first process: builds the root, starts the program and stays to its end. `alive`
+/// closes as the middle one ends.
 fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, line: Line, alive: system.File) noreturn {
     dieWith(alive);
     steps.pass("word of what is asked, inside", system.signalOn(line.asks, .{ .ACCMODE = .RDONLY, .ASYNC = true, .NONBLOCK = true }, changed));
@@ -323,6 +330,9 @@ fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, l
     system.close(steps.to);
     // Since when all has been asked to stop, until all has.
     var stopping: ?Span = null;
+    // Whether all was told to stop since it was last told to go on.
+    var held = false;
+    var kept: quiet.Kept = .{};
     while (true) {
         const signal = system.nextSignal(if (stopping == null) null else .literal("1ms")) orelse {
             const waited = system.now().saturatingSub(stopping.?);
@@ -337,12 +347,15 @@ fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, l
             var byte: [1]u8 = undefined;
             while (readOne(line.asks, &byte)) switch (std.enums.fromInt(wire.Ask, byte[0]) orelse continue) {
                 .pause => {
+                    if (!held) kept.look(arena);
+                    held = true;
                     // To all but this one, in one step no new process slips through.
                     _ = system.send(.STOP, .all);
                     stopping = system.now();
                 },
                 .unpause => {
-                    _ = system.send(.CONT, .all);
+                    kept.goOn(arena);
+                    held = false;
                     line.answer(.unpaused);
                 },
                 // Asked of the middle one, which can end this one.
@@ -411,8 +424,10 @@ fn prove(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside) vo
         steps.refuse("proof: the network is the machine's", 0);
     if (system.leaveNamespaces(system.clone.user).code() != .PERM) steps.refuse("proof: a namespace was made inside", 0);
     if (system.localSocket().code() != .PERM) steps.refuse("proof: a local socket was made", 0);
+    if (system.localPair().code() != .PERM) steps.refuse("proof: a pair of local sockets was made that reaches any other", 0);
     // The mode it has. Whether the mount lets it is asked before who asks.
     if (system.setMode("/proc/sys", 0o555).code() != .ROFS) steps.refuse("proof: the machine's settings are open", 0);
+    if (system.setMode("/dev/null", 0o666).code() != .ROFS) steps.refuse("proof: the machine's devices are open", 0);
 }
 
 /// The file in `order.base` the walls are proven by. It has to be read here, or being refused it

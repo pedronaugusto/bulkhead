@@ -1,6 +1,8 @@
 //! Whether all beside the first process of a namespace has stopped. A stop is asked of all at once,
-//! and each thread stops when it next comes back from the system: only then does nothing run.
+//! and each thread stops when it next comes back from the system: only then does nothing run. And
+//! which of them the program had stopped itself, for those stay so.
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 const assert = @import("aegis").assert;
 const system = @import("system.zig");
 
@@ -37,6 +39,53 @@ pub fn isQuiet() bool {
     }
     return true;
 }
+
+/// The processes the program itself had stopped when all was told to stop. They are told nothing when
+/// all else is told to go on. Where the system does not say, or there is no memory to keep it in,
+/// all go on.
+pub const Kept = struct {
+    stopped: std.ArrayList(system.Process) = .empty,
+    others: std.ArrayList(system.Process) = .empty,
+
+    /// Looks who is stopped now, before all is.
+    pub fn look(kept: *Kept, arena: Allocator) void {
+        kept.stopped.clearRetainingCapacity();
+        kept.findStopped(arena) catch kept.stopped.clearRetainingCapacity();
+    }
+
+    /// Has all go on but those.
+    pub fn goOn(kept: *Kept, arena: Allocator) void {
+        defer kept.stopped.clearRetainingCapacity();
+        kept.others.clearRetainingCapacity();
+        // All of them are known before the first goes on, which may then start and stop its own.
+        const known = if (kept.stopped.items.len == 0) false else if (kept.findOthers(arena)) |_| true else |_| false;
+        if (!known) {
+            _ = system.send(.CONT, .all);
+            return;
+        }
+        for (kept.others.items) |process| _ = system.send(.CONT, .{ .one = process });
+    }
+
+    fn findStopped(kept: *Kept, arena: Allocator) error{ Gone, Refused, OutOfMemory }!void {
+        var processes = try Numbers.open("/proc");
+        defer processes.close();
+        while (try processes.next()) |process| {
+            var buffer: [64]u8 = undefined;
+            const state = stateOf(path(&buffer, "/proc/{d}/stat", .{process})) catch |err| if (err == error.Gone) continue else return err;
+            if (state == 'T') try kept.stopped.append(arena, std.math.cast(system.Process, process) orelse return error.Refused);
+        }
+    }
+
+    fn findOthers(kept: *Kept, arena: Allocator) error{ Gone, Refused, OutOfMemory }!void {
+        var processes = try Numbers.open("/proc");
+        defer processes.close();
+        while (try processes.next()) |number| {
+            const process = std.math.cast(system.Process, number) orelse return error.Refused;
+            if (process == 1 or std.mem.findScalar(system.Process, kept.stopped.items, process) != null) continue;
+            try kept.others.append(arena, process);
+        }
+    }
+};
 
 fn path(buffer: *[64]u8, comptime format: []const u8, args: anytype) [:0]const u8 {
     return std.mem.printSentinel(buffer, format, args, 0) catch assert.never("two numbers of 32 bits and a path of the system's fit");

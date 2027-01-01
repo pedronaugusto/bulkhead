@@ -101,7 +101,6 @@ test "a start refused names the step, one with no word is a helper that failed, 
 }
 
 test "a helper that could not show that all has ended is heard, at the end of a start and at a refusal" {
-    if (!start.system.tells_of_end) return error.SkipZigTest;
     var place = try Place.make();
     defer place.deinit();
     var report: root.Report = .{};
@@ -137,7 +136,6 @@ test "a pause or its end that could not be shown is told as that, each time, and
 }
 
 test "a wait for an end that does not come can be canceled, and is not made again" {
-    if (!start.system.tells_of_end) return error.SkipZigTest;
     var place = try Place.make();
     defer place.deinit();
     var report: root.Report = .{};

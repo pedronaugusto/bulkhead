@@ -11,8 +11,6 @@ pub const possible = true;
 /// All limits but the time are a control group's to hold.
 pub const has_groups = true;
 pub const own_folder: std.Io.File.Permissions = .fromMode(0o700);
-/// Whether the helper may be unable to show that all inside has ended, and says so.
-pub const tells_of_end = false;
 
 /// The helper, as a path to start.
 pub const Program = struct {
@@ -70,6 +68,7 @@ pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, grouped: bool, report:
 }
 
 fn cause(step: []const u8) promise_file.Cause {
-    if (std.mem.eql(u8, step, "Landlock")) return .landlock_missing;
+    // Its own two steps: a kernel without it refuses to say which version it has.
+    if (std.mem.startsWith(u8, step, "Landlock")) return .landlock_missing;
     return if (std.mem.startsWith(u8, step, "namespace")) .namespaces_refused else .step_refused;
 }

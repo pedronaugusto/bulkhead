@@ -222,16 +222,18 @@ pub const Denied = struct {
     writing: bool,
     /// With the mounts below it.
     all_below: bool,
+    /// What a device's file there leads to.
+    devices: bool,
 };
 
-/// Allows no device and no right gained at the mount at `path`, and what `denied` says.
+/// Allows no right gained at the mount at `path`, and not what `denied` says.
 pub fn deny(path: [:0]const u8, denied: Denied) Result {
     const read_only = 1;
     const no_rights_gained = 2;
     const no_devices = 4;
     const recursive = 0x8000;
     const wanted: extern struct { set: u64, clear: u64, propagation: u64, user: u64 } = .{
-        .set = no_rights_gained | no_devices | @as(u64, if (denied.writing) read_only else 0),
+        .set = no_rights_gained | @as(u64, if (denied.devices) no_devices else 0) | @as(u64, if (denied.writing) read_only else 0),
         .clear = 0,
         .propagation = 0,
         .user = 0,
@@ -310,6 +312,11 @@ pub const family = struct {
     pub const internet = linux.AF.INET;
     pub const internet6 = linux.AF.INET6;
 };
+/// The two kinds of socket that send to the one they were joined to, and to no other.
+pub const joined = struct {
+    pub const stream = linux.SOCK.STREAM;
+    pub const sequenced = linux.SOCK.SEQPACKET;
+};
 
 /// One instruction of a filter of calls.
 pub const Instruction = extern struct { code: u16, jt: u8, jf: u8, k: u32 };
@@ -327,6 +334,12 @@ pub fn filterCalls(program: []const Instruction) Result {
 /// A local socket, which is tried only to be refused.
 pub fn localSocket() Result {
     return given(linux.socket(linux.AF.UNIX, linux.SOCK.STREAM, 0));
+}
+
+/// Two joined local sockets that could send to any other, tried only to be refused.
+pub fn localPair() Result {
+    var pair: [2]i32 = undefined;
+    return given(linux.socketpair(linux.AF.UNIX, linux.SOCK.DGRAM, 0, &pair));
 }
 
 /// Brings up the network's way from this machine to itself.

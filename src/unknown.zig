@@ -7,8 +7,6 @@ const report_file = @import("report.zig");
 pub const possible = false;
 pub const has_groups = false;
 pub const own_folder: std.Io.File.Permissions = .default_dir;
-/// Whether the helper may be unable to show that all inside has ended, and says so.
-pub const tells_of_end = false;
 
 pub const Program = struct {
     path: []const u8,

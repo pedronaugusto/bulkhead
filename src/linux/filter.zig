@@ -11,7 +11,32 @@ const refused = [_]system.Call{
     .perf_event_open,   .userfaultfd,    .mount,             .umount2,     .pivot_root,
     .move_mount,        .open_tree,      .fsopen,            .fsconfig,    .fsmount,
     .fspick,            .mount_setattr,  .setns,             .unshare,     .chroot,
+    .open_tree_attr,
 };
+
+/// Where a call that gives a file its rights has them, and the flags without which it makes none.
+const Giving = struct { call: system.Call, rights_at: u32, flags_at: ?u32 = null };
+
+const giving = [_]Giving{
+    .{ .call = .fchmod, .rights_at = second_argument_at },
+    .{ .call = .fchmodat, .rights_at = third_argument_at },
+    .{ .call = .fchmodat2, .rights_at = third_argument_at },
+    .{ .call = .mknodat, .rights_at = third_argument_at },
+    .{ .call = .openat, .rights_at = fourth_argument_at, .flags_at = third_argument_at },
+};
+/// The older calls of x86-64, which Arm64 has none of.
+fn olderGiving() []const Giving {
+    return if (builtin.target.cpu.arch == .x86_64) &.{
+        .{ .call = .chmod, .rights_at = second_argument_at },
+        .{ .call = .mknod, .rights_at = second_argument_at },
+        .{ .call = .creat, .rights_at = second_argument_at },
+        .{ .call = .open, .rights_at = third_argument_at, .flags_at = second_argument_at },
+    } else &.{};
+}
+/// The rights that have a program run as its file's user or group, whoever starts it.
+const as_its_owner = 0o6000;
+/// Of the flags of `open`: a file is made, with a name or without.
+const makes_a_file = 0o100 | 0o20000000;
 
 /// Every kind of namespace, in the flags of `clone`.
 const namespaces = 0x00020000 | 0x02000000 | 0x04000000 | 0x08000000 | 0x10000000 | 0x20000000 | 0x40000000;
@@ -39,20 +64,30 @@ const program = made: {
     };
     for (refused) |call| list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(not_permitted) };
     list = list ++ [_]Instruction{
-        // Its flags lie in memory, where no filter reads: libc then asks `clone`, whose do not.
-        unless(numberOf(.clone3), 0, 1),
+        // What these two are asked lies in memory, where no filter reads: libc then asks `clone`
+        // and `openat`, whose does not.
+        unless(numberOf(.clone3), 1, 0),
+        unless(numberOf(.openat2), 0, 1),
         give(verdict.refuse(.NOSYS)),
         unless(numberOf(.clone), 0, 4),
         load(first_argument_at),
-        .{ .code = 0x45, .jt = 0, .jf = 1, .k = namespaces },
+        whereAny(namespaces, 0, 1),
         give(not_permitted),
         give(verdict.allow),
         // The internet's two families alone. A local socket is a file, and one in a folder that was
-        // given may be a program's outside; pairs of them are made by another call.
+        // given may be a program's outside.
         unless(numberOf(.socket), 0, 5),
         load(first_argument_at),
         unless(system.family.internet, 2, 0),
         unless(system.family.internet6, 1, 0),
+        give(not_permitted),
+        give(verdict.allow),
+        // Of pairs, the two kinds that stay joined: a datagram's takes the address of any other.
+        unless(numberOf(.socketpair), 0, 6),
+        load(second_argument_at),
+        .{ .code = 0x54, .jt = 0, .jf = 0, .k = kind_of_socket },
+        unless(system.joined.stream, 2, 0),
+        unless(system.joined.sequenced, 1, 0),
         give(not_permitted),
         give(verdict.allow),
         unless(numberOf(.ioctl), 0, 5),
@@ -61,10 +96,27 @@ const program = made: {
         unless(types_into_terminal[1], 0, 1),
         give(not_permitted),
         give(verdict.allow),
-        give(verdict.allow),
     };
+    for (giving ++ olderGiving()) |each| list = list ++ refuseOwnersRights(each);
+    list = list ++ [_]Instruction{give(verdict.allow)};
     break :made list[0..list.len].*;
 };
+
+/// A file made or changed by `each` runs as whoever starts it, and as nobody else.
+fn refuseOwnersRights(each: Giving) []const Instruction {
+    const answer = [_]Instruction{
+        load(each.rights_at),
+        whereAny(as_its_owner, 0, 1),
+        give(not_permitted),
+        give(verdict.allow),
+    };
+    const flags_at = each.flags_at orelse return &[_]Instruction{unless(numberOf(each.call), 0, answer.len)} ++ answer;
+    return &[_]Instruction{
+        unless(numberOf(each.call), 0, 2 + answer.len),
+        load(flags_at),
+        whereAny(makes_a_file, 0, answer.len - 1),
+    } ++ answer;
+}
 
 const not_permitted = verdict.refuse(.PERM);
 
@@ -73,6 +125,10 @@ const number_at = 0;
 const architecture_at = 4;
 const first_argument_at = 16;
 const second_argument_at = 24;
+const third_argument_at = 32;
+const fourth_argument_at = 40;
+/// The part of a socket's kind that is not its flags.
+const kind_of_socket = 0xf;
 
 /// The architecture a call names itself by, of `linux/audit.h`.
 const architecture: u32 = switch (builtin.target.cpu.arch) {
@@ -93,6 +149,11 @@ fn load(offset: u32) Instruction {
 /// Skips `same` instructions where the loaded value is `value`, `other` where it is not.
 fn unless(value: u32, same: u8, other: u8) Instruction {
     return .{ .code = 0x15, .jt = same, .jf = other, .k = value };
+}
+
+/// Skips `some` instructions where the loaded value has any bit of `bits`, `none` where it has none.
+fn whereAny(bits: u32, some: u8, none: u8) Instruction {
+    return .{ .code = 0x45, .jt = some, .jf = none, .k = bits };
 }
 
 fn give(answer: u32) Instruction {

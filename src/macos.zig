@@ -9,9 +9,6 @@ const report_file = @import("report.zig");
 pub const possible = true;
 pub const has_groups = false;
 pub const own_folder: std.Io.File.Permissions = .fromMode(0o700);
-/// No wall holds what is inside together: the helper finds it, and may be unable to show that all
-/// of it has ended.
-pub const tells_of_end = true;
 
 /// The helper, as a path to start.
 pub const Program = struct {

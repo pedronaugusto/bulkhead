@@ -187,7 +187,7 @@ pub const Limits = struct {
     /// How much of them in all, from the start to the end, that of every process together: two
     /// that are busy for a second take two. No system refuses more, so it is `sampled` at best.
     processor_time: ?std.Io.Duration = null,
-    /// How many processes at once, the program itself among them.
+    /// How many processes at once, the program itself among them. On Linux each thread counts as one.
     processes: ?u32 = null,
     /// From the start to the end of all. A pause does not count.
     time: ?std.Io.Duration = null,

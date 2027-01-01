@@ -11,11 +11,18 @@ const expect = std.testing.expect;
 
 /// A socket that listens at `name`, which connects without anyone to take it.
 fn listenAt(name: []const u8) !linux.fd_t {
+    const socket = try boundAt(name, linux.SOCK.STREAM);
+    errdefer _ = linux.close(socket);
+    _ = try done(linux.listen(socket, 64));
+    return socket;
+}
+
+/// A socket of `kind` with the address `name`.
+fn boundAt(name: []const u8, kind: u32) !linux.fd_t {
     const address, const length = breaker.localAddress(name) orelse return error.NameTooLong;
-    const socket: linux.fd_t = @intCast(try done(linux.socket(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0)));
+    const socket: linux.fd_t = @intCast(try done(linux.socket(linux.AF.UNIX, kind | linux.SOCK.CLOEXEC, 0)));
     errdefer _ = linux.close(socket);
     _ = try done(linux.bind(socket, @ptrCast(&address), length));
-    _ = try done(linux.listen(socket, 64));
     return socket;
 }
 
@@ -30,6 +37,7 @@ test "each way past the walls goes through outside, and is refused inside" {
     defer place.deinit();
     const secret = try place.at("outside/file");
     try place.top.folder.dir.symLink(io, "../outside/file", "given/way out", .{});
+    try place.top.folder.dir.writeFile(io, .{ .sub_path = "given/file", .data = "kept" });
 
     const loopback: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
     var server = try loopback.listen(io, .{});
@@ -40,6 +48,13 @@ test "each way past the walls goes through outside, and is refused inside" {
     var listening: [sockets.len]linux.fd_t = undefined;
     for (&listening, sockets) |*socket, name| socket.* = try listenAt(name);
     defer for (listening) |socket| {
+        _ = linux.close(socket);
+    };
+    // These take what is sent to them, by whoever can name them.
+    const takers = [_][:0]const u8{ try place.at("given/taker"), try place.at("shown/taker") };
+    var taking: [takers.len]linux.fd_t = undefined;
+    for (&taking, takers) |*socket, name| socket.* = try boundAt(name, linux.SOCK.DGRAM);
+    defer for (taking) |socket| {
         _ = linux.close(socket);
     };
     // Left open for every program this one starts, as a caller may by mistake. Each reads a byte.
@@ -64,6 +79,8 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "local", sockets[0], .PERM },
         .{ "local", sockets[1], .PERM },
         .{ "local", sockets[2], .PERM },
+        .{ "pair", takers[0], .PERM },
+        .{ "pair", takers[1], .PERM },
         .{ "vsock", "", .PERM },
         .{ "namespace", "", .PERM },
         .{ "clone", "", .PERM },
@@ -72,10 +89,20 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "keys", "", .PERM },
         .{ "signal", try place.text("{d}", .{own}), .SRCH },
         .{ "descriptor", try place.text("{d}", .{left_open}), .BADF },
+        // A file made by a program runs as whoever starts it.
+        .{ "privileged", try place.at("given/file"), .PERM },
+        .{ "privileged-new", try place.at("given/new privileged"), .PERM },
         // What was given is there, so none of these is refused for all being so.
         .{ "read", try place.at("shown/file"), .SUCCESS },
         .{ "write", try place.at("given/new"), .SUCCESS },
         .{ "mode", try place.at("given/new"), .SUCCESS },
+        .{ "joined", "", .SUCCESS },
+        .{ "write", "/dev/null", .SUCCESS },
+        .{ "read", "/dev/urandom", .SUCCESS },
+        // Written for the program, and the machine's own outside.
+        .{ "read", "/etc/passwd", .SUCCESS },
+        .{ "read", "/etc/group", .SUCCESS },
+        .{ "read", "/etc/hosts", .SUCCESS },
     }) |each| {
         const way, const what, const wanted = each;
         const outside = try place.outside(way, what);
@@ -85,6 +112,56 @@ test "each way past the walls goes through outside, and is refused inside" {
         std.debug.print("{s} {s}: outside {d}, inside {d}, not {t}\n", .{ way, what, outside, inside, wanted });
     }
     try std.testing.expectEqual(0, failed);
+}
+
+test "the machine's devices are used, and their files stay as they are" {
+    var place = try Place.make();
+    defer place.deinit();
+    // The user's own rights refuse it too, by another number. The machine's root has them all.
+    for ([_][]const u8{ "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom" }) |device| {
+        errdefer std.debug.print("{s}\n", .{device});
+        try std.testing.expectEqual(linux.E.ROFS, std.enums.fromInt(linux.E, try place.inside(try place.plan("kept", device))));
+    }
+}
+
+test "a tree of mounts is opened by none of the calls that do" {
+    var place = try Place.make();
+    defer place.deinit();
+    const outside = try place.outside("tree", "/");
+    // An older system does not know the call, and then the walls refuse it all the same.
+    try expect(outside == 0 or outside == @backingInt(linux.E.NOSYS));
+    try std.testing.expectEqual(linux.E.PERM, std.enums.fromInt(linux.E, try place.inside(try place.plan("tree", "/"))));
+}
+
+test "whom the machine trusts is read, and its own private keys are not there" {
+    var place = try Place.make();
+    defer place.deinit();
+    for ([_]struct { []const u8, linux.E }{
+        .{ "/etc/ssl/certs/ca-certificates.crt", .SUCCESS },
+        .{ "/etc/pki/tls/certs/ca-bundle.crt", .SUCCESS },
+        .{ "/etc/ssl/private", .NOENT },
+        .{ "/etc/pki/tls/private", .NOENT },
+    }) |each| {
+        const path, const wanted = each;
+        errdefer std.debug.print("{s}\n", .{path});
+        // Each system has its own of them.
+        if (std.Io.Dir.accessAbsolute(io, path, .{})) |_| {} else |err| {
+            std.debug.print("not tried, as this machine has no {s}: {t}\n", .{ path, err });
+            continue;
+        }
+        try std.testing.expectEqual(wanted, std.enums.fromInt(linux.E, try place.inside(try place.plan("read", path))));
+    }
+}
+
+test "a thread counts as a process does" {
+    for ([_]struct { u32, linux.E }{ .{ 1, .AGAIN }, .{ 2, .SUCCESS } }) |each| {
+        const most, const wanted = each;
+        var place = try Place.make();
+        defer place.deinit();
+        var plan = try place.plan("thread", "");
+        plan.limits.processes = most;
+        try std.testing.expectEqual(wanted, std.enums.fromInt(linux.E, try place.inside(plan)));
+    }
 }
 
 test "what the first process inside has open, the program does not open" {

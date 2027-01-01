@@ -18,13 +18,24 @@ pub const home = "/tmp";
 /// What a program needs of the system to start at all, to read. Those that are not there are left
 /// out, and those that are links are links inside too.
 const system_folders = [_][:0]const u8{
-    "/usr",                     "/bin",                      "/sbin",             "/lib",             "/lib32",               "/lib64",
-    "/libx32",                  "/nix/store",                "/gnu/store",        "/etc/ld.so.cache", "/etc/ld.so.conf",      "/etc/ld.so.conf.d",
-    "/etc/ld-musl-x86_64.path", "/etc/ld-musl-aarch64.path", "/etc/alternatives", "/etc/ssl",         "/etc/ca-certificates", "/etc/pki",
-    "/etc/localtime",
+    "/usr",                     "/bin",                      "/sbin",             "/lib",                 "/lib32",          "/lib64",
+    "/libx32",                  "/nix/store",                "/gnu/store",        "/etc/ld.so.cache",     "/etc/ld.so.conf", "/etc/ld.so.conf.d",
+    "/etc/ld-musl-x86_64.path", "/etc/ld-musl-aarch64.path", "/etc/alternatives", "/etc/ca-certificates", "/etc/localtime",
 };
-/// And these where the network is open: how this machine finds a name. What they hold is given, also
-/// where they are links to places that are not.
+/// Whom this machine trusts, and how it speaks to them. By name, as a machine's own private keys lie
+/// beside them. What they hold is given, also where they are links to places that are not.
+const certificates = [_][:0]const u8{
+    "/etc/ssl/certs",
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/openssl.cnf",
+    "/etc/pki/tls/certs",
+    "/etc/pki/tls/cert.pem",
+    "/etc/pki/tls/openssl.cnf",
+    "/etc/pki/tls/openssl.d",
+    "/etc/pki/ca-trust",
+    "/etc/pki/java/cacerts",
+};
+/// And these where the network is open: how this machine finds a name. Given as the certificates are.
 const names = [_][:0]const u8{ "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/gai.conf" };
 const devices = [_][:0]const u8{ "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom" };
 
@@ -39,12 +50,9 @@ pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
     steps.pass("an empty root", system.mount("tmpfs", root, "tmpfs", plain));
 
     for (system_folders) |path| give(steps, arena, &rules, root, path);
-    if (order.network == .open) for (names) |path| {
-        const real = followed(steps, arena, path) orelse continue;
-        bind(steps, arena, root, real, path, .read);
-        add(steps, arena, &rules, path, false);
-    };
-    write(steps, arena, root, order.network);
+    for (certificates) |path| giveHeld(steps, arena, &rules, root, path);
+    if (order.network == .open) for (names) |path| giveHeld(steps, arena, &rules, root, path);
+    write(steps, arena, &rules, root, order.network);
 
     // Its own folder first: one that was given may lie in the machine's /tmp.
     bind(steps, arena, root, print(steps, arena, "{s}/home", .{order.base}), home, .write);
@@ -66,6 +74,9 @@ pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
         const to = print(steps, arena, "{s}{s}", .{ root, device });
         empty(steps, arena, to);
         steps.pass(device, system.mount(device, to, null, system.mounting.bind));
+        // Written to all the same, as a device is no file: its mode and owner are what is kept. The
+        // one who started this may be the machine's root, whose device it is.
+        steps.pass(device, system.deny(to, .{ .writing = true, .all_below = false, .devices = false }));
     }
     for ([_][2][:0]const u8{
         .{ "/proc/self/fd", "/dev/fd" },
@@ -92,7 +103,7 @@ pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
         folderAt(steps, arena, print(steps, arena, "{s}", .{std.Io.Dir.path.dirnamePosix(at).?}));
         steps.pass(at, system.makeLink(print(steps, arena, "{s}", .{link.to}), at));
     }
-    steps.pass("the root itself to read", system.deny("/", .{ .writing = true, .all_below = false }));
+    steps.pass("the root itself to read", system.deny("/", .{ .writing = true, .all_below = false, .devices = true }));
     return rules.items;
 }
 
@@ -116,7 +127,7 @@ pub fn closeMachine(steps: Steps, arena: Allocator) void {
             // A link there leads to what a process has.
             if (system.readLink(path, &to).passed()) continue;
             steps.pass(path, system.mount(path, path, null, system.mounting.bind));
-            steps.pass(path, system.deny(path, .{ .writing = true, .all_below = false }));
+            steps.pass(path, system.deny(path, .{ .writing = true, .all_below = false, .devices = true }));
         }
     }
 }
@@ -137,6 +148,13 @@ fn give(steps: Steps, arena: Allocator, rules: *std.ArrayList(Rule), root: []con
     add(steps, arena, rules, path, false);
 }
 
+/// What `path` holds, where this machine has it, and where no link leads on from it.
+fn giveHeld(steps: Steps, arena: Allocator, rules: *std.ArrayList(Rule), root: []const u8, path: [:0]const u8) void {
+    const real = followed(steps, arena, path) orelse return;
+    bind(steps, arena, root, real, path, .read);
+    add(steps, arena, rules, path, false);
+}
+
 /// Where the links at `path` lead, null where nothing is there.
 fn followed(steps: Steps, arena: Allocator, path: [:0]const u8) ?[:0]const u8 {
     const opened = system.open(path, .{ .PATH = true, .CLOEXEC = true }, 0);
@@ -154,15 +172,15 @@ fn bind(steps: Steps, arena: Allocator, root: []const u8, from: [:0]const u8, to
     const target = print(steps, arena, "{s}{s}", .{ root, to });
     if (isFolder(source)) folderAt(steps, arena, target) else empty(steps, arena, target);
     steps.pass(from, system.mount(print(steps, arena, "/proc/self/fd/{d}", .{source}), target, null, system.mounting.bind | system.mounting.all_below));
-    steps.pass(from, system.deny(target, .{ .writing = access == .read, .all_below = true }));
+    steps.pass(from, system.deny(target, .{ .writing = access == .read, .all_below = true, .devices = true }));
     system.close(source);
 }
 
 /// The few files programs ask for that would tell of the machine: written here instead.
-fn write(steps: Steps, arena: Allocator, root: []const u8, network: wire.Order.Way) void {
+fn write(steps: Steps, arena: Allocator, rules: *std.ArrayList(Rule), root: []const u8, network: wire.Order.Way) void {
     const user = system.userId();
     const group = system.groupId();
-    const files = [_][2][]const u8{
+    const files = [_]struct { [:0]const u8, []const u8 }{
         .{ "/etc/passwd", print(steps, arena, "program:x:{d}:{d}::{s}:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n", .{ user, group, home }) },
         .{ "/etc/group", print(steps, arena, "program:x:{d}:\nnogroup:x:65534:\n", .{group}) },
         .{ "/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n" },
@@ -172,6 +190,7 @@ fn write(steps: Steps, arena: Allocator, root: []const u8, network: wire.Order.W
         const to = print(steps, arena, "{s}{s}", .{ root, file[0] });
         empty(steps, arena, to);
         steps.pass(file[0], step.put(to, file[1]));
+        add(steps, arena, rules, file[0], false);
     }
 }
 

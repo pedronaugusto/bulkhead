@@ -42,6 +42,18 @@ test "a folder that is not there is said before anything is made" {
     try std.testing.expectError(error.FolderNotFound, root.check(gpa, io, plan, .{}));
 }
 
+test "a file is no folder to give, nor one to start in" {
+    var given = try Given.make();
+    defer given.deinit();
+    try given.folder.dir.writeFile(io, .{ .sub_path = "file", .data = "kept" });
+    const file = try std.Io.Dir.path.join(gpa, &.{ given.path, "file" });
+    defer gpa.free(file);
+    const as_folder: root.Plan = .{ .argv = &.{"/bin/sh"}, .cwd = given.path, .folders = &.{ .{ .path = given.path, .access = .write }, .{ .path = file, .access = .write } } };
+    try std.testing.expectError(error.FolderNotFound, root.check(gpa, io, as_folder, .{}));
+    const to_start_in: root.Plan = .{ .argv = &.{"/bin/sh"}, .cwd = file, .folders = &.{.{ .path = given.path, .access = .write }} };
+    try std.testing.expectError(error.FolderNotFound, root.check(gpa, io, to_start_in, .{}));
+}
+
 test "a program writes in its folder, sees none beside it, and ends with its own status" {
     var given = try Given.make();
     defer given.deinit();
@@ -137,6 +149,20 @@ test "the time ends a program and all it left running, and is named" {
     try expect(size != 0);
     try io.sleep(.fromMilliseconds(300), .awake);
     try std.testing.expectEqual(size, (try given.folder.dir.statFile(io, "left", .{})).size);
+}
+
+test "the limit a program was ended for is there to ask for after its end was finished" {
+    var given = try Given.make();
+    defer given.deinit();
+    var argv: [3][]const u8 = undefined;
+    var folders: [1]root.Folder = undefined;
+    var plan = shell(given, &argv, &folders, "sleep 60");
+    plan.limits.time = .fromMilliseconds(500);
+    var program = try started(plan);
+    defer program.deinit(io);
+    _ = try program.child.wait(io);
+    try program.finish(io);
+    try std.testing.expectEqual(.time, try program.over(io));
 }
 
 test "a program over its memory is ended with all it started, and the limit is named" {
@@ -250,6 +276,38 @@ test "a paused program and all it starts write nothing, its time stands still, a
     _ = try program.child.wait(io);
     try std.testing.expectEqual(.time, try program.over(io));
     try std.testing.expectError(error.Ended, program.pause(io));
+}
+
+test "what a program has stopped by itself stays so through a pause, until the program has it go on" {
+    var given = try Given.make();
+    defer given.deinit();
+    var argv: [3][]const u8 = undefined;
+    var folders: [1]root.Folder = undefined;
+    const script =
+        \\(while :; do echo on >> inner; sleep 0.02; done) &
+        \\inner=$!
+        \\until [ -s inner ]; do sleep 0.02; done
+        \\kill -STOP $inner
+        \\while [ ! -e go ]; do echo on >> outer; sleep 0.02; done
+        \\kill -CONT $inner
+        \\wait
+    ;
+    var program = try started(shell(given, &argv, &folders, script));
+    defer program.deinit(io);
+    var outer = try grown(given, "outer", 0);
+    // A sleep it had started before it was stopped ends by itself.
+    const inner = (try given.folder.dir.statFile(io, "inner", .{})).size;
+    for (0..3) |_| {
+        try program.pause(io);
+        // A second one changes nothing of what the first found.
+        try program.pause(io);
+        try program.unpause(io);
+        outer = try grown(given, "outer", outer);
+        try io.sleep(.fromMilliseconds(100), .awake);
+        try std.testing.expectEqual(inner, (try given.folder.dir.statFile(io, "inner", .{})).size);
+    }
+    try given.folder.dir.writeFile(io, .{ .sub_path = "go", .data = "" });
+    _ = try grown(given, "inner", inner);
 }
 
 test "a paused program is ended as any other" {

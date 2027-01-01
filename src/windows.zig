@@ -10,8 +10,6 @@ const system = @import("windows/system.zig");
 
 pub const possible = true;
 pub const has_groups = false;
-/// Where the job gives no count of what is left.
-pub const tells_of_end = true;
 /// Who may reach a folder is in the one it is made in, and the temporary one is this user's alone.
 pub const own_folder: std.Io.File.Permissions = .default_dir;
 

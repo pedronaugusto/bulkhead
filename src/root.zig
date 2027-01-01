@@ -67,6 +67,7 @@ test {
         .linux => {
             _ = @import("caller_test.zig");
             _ = @import("linux/breaker_test.zig");
+            _ = @import("linux/group_test.zig");
         },
         .macos => {
             _ = @import("caller_test.zig");

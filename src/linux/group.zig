@@ -42,9 +42,12 @@ pub const Group = struct {
         if (limits.processor_microseconds != null and group.spent() == null) refused("control group: cpu.stat", 0);
         if (limits.memory) |most| {
             group.set(arena, refused, "memory.max", text(arena, refused, "{d}", .{most}));
-            // What went to disk would be memory taken all the same. A kernel without it has no file.
+            // What went to disk would be memory taken all the same. A kernel that does not count it
+            // has no file, and then the machine must have nowhere to put it.
             const swap = step.put(text(arena, refused, "{s}/memory.swap.max", .{path}), "0").code();
-            if (swap != .SUCCESS and swap != .NOENT) refused("control group: memory.swap.max", @backingInt(swap));
+            var said: [1024]u8 = undefined;
+            const nowhere = swap == .NOENT and !hasSwap(readFile("/proc/swaps", &said) orelse "");
+            if (swap != .SUCCESS and !nowhere) refused("control group: memory.swap.max", @backingInt(swap));
             // All or none: a program with one of its processes gone is in no state it knows.
             group.set(arena, refused, "memory.oom.group", "1");
         }
@@ -84,6 +87,13 @@ pub const Group = struct {
         return false;
     }
 };
+
+/// Whether the machine has somewhere to put memory, by what its file `/proc/swaps` says: a line
+/// that names what the others hold, and one for each place. A kernel that puts none has no file.
+pub fn hasSwap(said: []const u8) bool {
+    var lines = std.mem.tokenizeScalar(u8, said, '\n');
+    return lines.next() != null and lines.next() != null;
+}
 
 fn pass(refused: step.Refused, name: []const u8, result: system.Result) void {
     if (!result.passed()) refused(name, @backingInt(result.code()));
