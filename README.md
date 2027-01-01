@@ -26,8 +26,8 @@ read so, name `cmd.exe` as the program.
 
 On Linux a set-user-ID or set-group-ID bit is refused, `EPERM`, in the folders given to write too,
 on a folder as on a file. A program left there with one would later run with your rights and without
-walls. The internet's sockets alone can be made, and a pair of sockets only as a stream or as
-`SOCK_SEQPACKET`: a pair of datagrams is refused.
+walls. The internet's sockets alone can be made, and a pair of sockets only of local ones,
+as a stream or as `SOCK_SEQPACKET`: a pair of datagrams is refused.
 
 On Linux before 5.19 nothing moves, and nothing gets a second name, from one folder to another, also
 within one given to write: `EXDEV`, for which most programs copy instead.

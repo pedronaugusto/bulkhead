@@ -82,8 +82,11 @@ const program = made: {
         unless(system.family.internet6, 1, 0),
         give(not_permitted),
         give(verdict.allow),
-        // Of pairs, the two kinds that stay joined: a datagram's takes the address of any other.
-        unless(numberOf(.socketpair), 0, 6),
+        // Of pairs, the local ones alone, as another family makes them too, and of those the two kinds
+        // that stay joined: a datagram's takes the address of any other.
+        unless(numberOf(.socketpair), 0, 8),
+        load(first_argument_at),
+        unless(system.family.local, 0, 4),
         load(second_argument_at),
         .{ .code = 0x54, .jt = 0, .jf = 0, .k = kind_of_socket },
         unless(system.joined.stream, 2, 0),

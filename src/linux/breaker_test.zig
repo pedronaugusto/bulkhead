@@ -133,12 +133,22 @@ test "a tree of mounts is opened by none of the calls that do" {
     try std.testing.expectEqual(linux.E.PERM, std.enums.fromInt(linux.E, try place.inside(try place.plan("tree", "/"))));
 }
 
+test "a pair of sockets is made of local ones alone" {
+    var place = try Place.make();
+    defer place.deinit();
+    // Not tried outside: to ask for one has the system load what makes them. Where it has nothing
+    // that does, it answers by another number than the walls.
+    try std.testing.expectEqual(linux.E.PERM, std.enums.fromInt(linux.E, try place.inside(try place.plan("other-pair", ""))));
+}
+
 test "whom the machine trusts is read, and its own private keys are not there" {
     var place = try Place.make();
     defer place.deinit();
     for ([_]struct { []const u8, linux.E }{
         .{ "/etc/ssl/certs/ca-certificates.crt", .SUCCESS },
         .{ "/etc/pki/tls/certs/ca-bundle.crt", .SUCCESS },
+        .{ "/etc/ssl/ca-bundle.pem", .SUCCESS },
+        .{ "/etc/pki/tls/cacert.pem", .SUCCESS },
         .{ "/etc/ssl/private", .NOENT },
         .{ "/etc/pki/tls/private", .NOENT },
     }) |each| {

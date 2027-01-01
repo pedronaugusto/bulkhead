@@ -311,6 +311,7 @@ pub const verdict = struct {
 pub const family = struct {
     pub const internet = linux.AF.INET;
     pub const internet6 = linux.AF.INET6;
+    pub const local = linux.AF.UNIX;
 };
 /// The two kinds of socket that send to the one they were joined to, and to no other.
 pub const joined = struct {

@@ -289,6 +289,23 @@ test "a thread put into a process that is stopped already is stopped too, and on
     try std.testing.expectError(error.FileNotFound, place.top.folder.dir.access(io, "given/left let go", .{}));
 }
 
+test "what a program has made stopped stays so, paused before it is let go on or not" {
+    var place = try Place.make();
+    defer place.deinit();
+    var program = try given_file.started(try place.plan("stopped", try place.at("given/left")));
+    defer program.deinit(io);
+    for (0..4) |round| {
+        errdefer std.debug.print("round {d}\n", .{round});
+        // The first time all is let go on with no pause before it.
+        if (round != 0) try program.pause(io);
+        const size = try sizeOf(&place, "given/left");
+        try program.unpause(io);
+        try expectGrows(&place, "given/left", size);
+        try io.sleep(.fromMilliseconds(100), .awake);
+        try std.testing.expectError(error.FileNotFound, place.top.folder.dir.access(io, "given/left stopped", .{}));
+    }
+}
+
 test "a pause is told of only once a write that was under way has ended" {
     var place = try Place.make();
     defer place.deinit();

@@ -89,10 +89,11 @@ beside it says only that there may be something to read, as the program can send
   memory, keyrings, BPF, performance counters, userfaultfd, every call that mounts, new namespaces,
   and typing into a terminal. Sockets are of the internet's two families alone, as a local socket in
   a folder given may be a program's outside. A pair of local ones is let through as a stream or a
-  sequence of packets, which stays with its pair. One of datagrams can be sent from to any name. No
-  file is given the bits by which it runs with its owner's rights. `clone3` and `openat2` are
-  answered as if they were not there: what they ask lies in memory, where no filter reads, and libc
-  then asks `clone` and `openat`, whose flags it does.
+  sequence of packets, which stays with its pair. One of datagrams can be sent from to any name, and
+  one of another family is a way to that family, so both are refused. No file is given the bits by
+  which it runs with its owner's rights. `clone3` and `openat2` are answered as if they were not
+  there: what they ask lies in memory, where no filter reads, and libc then asks `clone` and
+  `openat`, whose flags it does.
 - **The devices** `/dev/null` and its like are the machine's own. The mount of each is read alone,
   so a caller who is root changes neither their rights nor their times. Writing to one goes on.
 - **A control group** holds memory, processes and the share of the processors. A login's or a

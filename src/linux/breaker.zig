@@ -7,7 +7,7 @@ const linux = std.os.linux;
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 255;
 
-const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, joined, tree, thread };
+const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, @"other-pair", joined, tree, thread };
 
 pub fn main(init: std.process.Init) u8 {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch return untried_status;
@@ -53,6 +53,10 @@ pub fn main(init: std.process.Init) u8 {
         .privileged => if (linux.errno(linux.chmod(what, 0o755)) == .SUCCESS) linux.chmod(what, 0o4755) else return untried_status,
         .@"privileged-new" => linux.open(what, .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o4755),
         .pair => pair(what),
+        .@"other-pair" => made: {
+            var ends: [2]linux.fd_t = undefined;
+            break :made linux.socketpair(linux.AF.TIPC, linux.SOCK.SEQPACKET | linux.SOCK.CLOEXEC, 0, &ends);
+        },
         .joined => made: {
             var ends: [2]linux.fd_t = undefined;
             break :made linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &ends);

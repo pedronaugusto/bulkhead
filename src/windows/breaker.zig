@@ -8,7 +8,7 @@ const system = @import("system.zig");
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 65_535;
 
-const Way = enum { read, list, write, remove, replace, connect, resolve, end, handle, detached, say, exit, spin, take, many, beat, tree, unopened, starter, churn, host, put, crowd, pour, class, wait };
+const Way = enum { read, list, write, remove, replace, connect, resolve, end, handle, detached, say, exit, spin, take, many, beat, tree, stopped, unopened, starter, churn, host, put, crowd, pour, class, wait };
 
 pub fn main(init: std.process.Init) void {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch system.ExitProcess(untried_status);
@@ -78,6 +78,12 @@ fn tried(init: std.process.Init, way: Way, what: []const u8) !u32 {
         .beat => beating(path),
         // One that goes on after this one has ended.
         .tree => begun(init, "beat", what, 0),
+        // One that is made stopped and never let go on, beside one that writes.
+        .stopped => stopped: {
+            const made_stopped = 0x4;
+            const refused = try begun(init, "beat", try arena.print("{s} stopped", .{what}), made_stopped);
+            break :stopped if (refused == 0) beating(path) else refused;
+        },
         // One that the system refuses to everybody from here on, with the thread that writes, as a
         // program may have it do.
         .unopened => if (closed(system.own_process) and closed(own_thread)) beating(path) else system.GetLastError(),

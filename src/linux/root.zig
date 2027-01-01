@@ -27,9 +27,11 @@ const system_folders = [_][:0]const u8{
 const certificates = [_][:0]const u8{
     "/etc/ssl/certs",
     "/etc/ssl/cert.pem",
+    "/etc/ssl/ca-bundle.pem",
     "/etc/ssl/openssl.cnf",
     "/etc/pki/tls/certs",
     "/etc/pki/tls/cert.pem",
+    "/etc/pki/tls/cacert.pem",
     "/etc/pki/tls/openssl.cnf",
     "/etc/pki/tls/openssl.d",
     "/etc/pki/ca-trust",

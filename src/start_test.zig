@@ -278,7 +278,7 @@ test "a paused program and all it starts write nothing, its time stands still, a
     try std.testing.expectError(error.Ended, program.pause(io));
 }
 
-test "what a program has stopped by itself stays so through a pause, until the program has it go on" {
+test "what a program has stopped by itself stays so, paused before it is let go on or not, until the program has it go on" {
     var given = try Given.make();
     defer given.deinit();
     var argv: [3][]const u8 = undefined;
@@ -297,10 +297,13 @@ test "what a program has stopped by itself stays so through a pause, until the p
     var outer = try grown(given, "outer", 0);
     // A sleep it had started before it was stopped ends by itself.
     const inner = (try given.folder.dir.statFile(io, "inner", .{})).size;
-    for (0..3) |_| {
-        try program.pause(io);
-        // A second one changes nothing of what the first found.
-        try program.pause(io);
+    for (0..4) |round| {
+        // The first time all is let go on with no pause before it.
+        if (round != 0) {
+            try program.pause(io);
+            // A second one changes nothing of what the first found.
+            try program.pause(io);
+        }
         try program.unpause(io);
         outer = try grown(given, "outer", outer);
         try io.sleep(.fromMilliseconds(100), .awake);
