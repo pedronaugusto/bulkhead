@@ -14,8 +14,7 @@ pub const Signal = c.SIG;
 pub const Flags = c.O;
 /// A length of time, and what the clock reads: how long it has run.
 pub const Span = units.Duration(.nanosecond, i64);
-/// What was had of the processors.
-pub const Work = units.Duration(.nanosecond, u64);
+pub const Work = @import("../account.zig").Work;
 
 /// Why the last call was refused, for the calls that say so by it.
 pub fn lastError() u32 {

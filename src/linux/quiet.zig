@@ -88,7 +88,7 @@ pub const Kept = struct {
     }
 };
 
-fn path(buffer: *[64]u8, comptime format: []const u8, args: anytype) [:0]const u8 {
+pub fn path(buffer: *[64]u8, comptime format: []const u8, args: anytype) [:0]const u8 {
     return std.mem.printSentinel(buffer, format, args, 0) catch assert.never("two numbers of 32 bits and a path of the system's fit");
 }
 
@@ -108,7 +108,7 @@ pub fn stateOf(file: [:0]const u8) error{ Gone, Refused }!u8 {
 }
 
 /// What `file` begins with.
-fn startOf(file: [:0]const u8, buffer: *[128]u8) error{ Gone, Refused }![]const u8 {
+pub fn startOf(file: [:0]const u8, buffer: []u8) error{ Gone, Refused }![]const u8 {
     const opened = system.open(file, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
     try passed(opened);
     defer system.close(opened.file());
@@ -145,22 +145,22 @@ pub fn stateIn(stat: []const u8) ?u8 {
 }
 
 /// The names in a folder that are numbers.
-const Numbers = struct {
+pub const Numbers = struct {
     folder: system.File,
     buffer: [2048]u8 align(8) = undefined,
     entries: system.Entries = .{ .left = &.{} },
 
-    fn open(folder: [:0]const u8) error{ Gone, Refused }!Numbers {
+    pub fn open(folder: [:0]const u8) error{ Gone, Refused }!Numbers {
         const opened = system.open(folder, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .CLOEXEC = true }, 0);
         try passed(opened);
         return .{ .folder = opened.file() };
     }
 
-    fn close(numbers: *Numbers) void {
+    pub fn close(numbers: *Numbers) void {
         system.close(numbers.folder);
     }
 
-    fn next(numbers: *Numbers) error{ Gone, Refused }!?u32 {
+    pub fn next(numbers: *Numbers) error{ Gone, Refused }!?u32 {
         while (true) {
             const name = numbers.entries.next() orelse {
                 const length = system.readFolder(numbers.folder, &numbers.buffer);

@@ -8,7 +8,7 @@ const report_file = @import("report.zig");
 const system = @import("linux/system.zig");
 
 pub const possible = true;
-/// All limits but the time are a control group's to hold.
+/// A control group holds all limits but the time. Without one most are looked at.
 pub const has_groups = true;
 pub const has_terminals = true;
 
@@ -64,8 +64,12 @@ pub fn isGroups(step: []const u8) bool {
 pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, grouped: bool, report: *report_file.Report) void {
     var asked = plan.asked().iterator();
     while (asked.next()) |promise| report.answers.set(promise, switch (promise) {
-        .memory, .processor, .processes => if (!grouped) .{ .unavailable = .group_refused } else if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
-        .processor_time => if (!grouped) .{ .unavailable = .group_refused } else if (refused) |step| .{ .unavailable = cause(step) } else .sampled,
+        // Said whatever came of the trial: no other wall holds it.
+        .processor => if (!grouped) .{ .unavailable = .group_refused } else if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
+        .memory => if (refused) |step| .{ .unavailable = cause(step) } else if (grouped) .enforced else .{ .partial = .held_outside },
+        // To start no other at all is a wall without a group too.
+        .processes => if (refused) |step| .{ .unavailable = cause(step) } else if (grouped or plan.limits.processes == 1) .enforced else .sampled,
+        .processor_time => if (refused) |step| .{ .unavailable = cause(step) } else if (grouped) .sampled else .{ .partial = .let_go },
         // One wall refused, and nothing is started: what the others would have held is not said.
         .files, .network, .ending, .time => if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
         .hosts => .{ .unavailable = .unwritten },

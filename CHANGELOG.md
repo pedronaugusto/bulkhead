@@ -6,9 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Gap` has one more, `held_outside`. Migration: a `switch` over it names it.
+
 ### Added
 
 - On Linux and macOS a program may have a terminal of its own, `.stdio = .pty`: it leads the terminal's session, so a shell in it has its jobs, and what is typed interrupts it. On Windows it is refused by `error.NoTerminal`, as before.
+- On Linux without a control group the limits are looked at instead of refused: `processes` is `sampled`, and `enforced` where it is 1, `processor_time` is `.{ .partial = .let_go }` and `memory` `.{ .partial = .held_outside }`. A plan that does not accept that is refused, as before.
 
 ### Changed
 

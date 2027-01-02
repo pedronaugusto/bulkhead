@@ -8,10 +8,11 @@
 //! for it: it is taken to have, as a program's helpers do that start one more and wait. Where it had
 //! not, as much of what others take that no look sees is not counted either, once.
 const std = @import("std");
-const system = @import("system.zig");
+const units = @import("aegis").units;
 const Allocator = std.mem.Allocator;
-const Process = system.Process;
-const Work = system.Work;
+const Process = std.posix.pid_t;
+/// What was had of the processors.
+pub const Work = units.Duration(.nanosecond, u64);
 
 /// What the system says of a process at one look.
 pub const Reading = struct {
@@ -115,7 +116,8 @@ pub const Account = struct {
 
     /// No process's number.
     const unknown: Process = 0;
-    /// The system's first, whose children are those that were let go of.
+    /// The system's first, whose children are those that were let go of. Where it is inside itself,
+    /// it waits for them, and is told of theirs as any other.
     const first: Process = 1;
 
     /// Leaves what was counted of one that has ended with the nearest above it that has not: there
@@ -124,7 +126,6 @@ pub const Account = struct {
         var above = entry.parent;
         // Numbers are used again, so those of old entries may lead round.
         for (0..account.entries.count()) |_| {
-            if (above == first) return;
             const next = account.entries.getPtr(above) orelse break;
             if (next.here) {
                 next.ended = next.ended.saturatingAdd(entry.all());

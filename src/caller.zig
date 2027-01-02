@@ -35,7 +35,7 @@ pub fn main(init: std.process.Init) !u8 {
             _ = try root.start(init.gpa, init.io, plan, options, &report);
             try init.io.sleep(.fromSeconds(60), .awake);
         },
-        .launched, .launched_grouped => _ = try start.launch(init.gpa, init.io, plan, options, .program),
+        .launched, .launched_grouped => _ = try start.launch(init.gpa, init.io, plan, options, .program, if (end == .launched_grouped) .group else .looks),
     }
     if (is_windows) @import("windows/system.zig").ExitProcess(1);
     try std.posix.kill(std.posix.system.getpid(), .KILL);

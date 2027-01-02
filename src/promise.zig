@@ -49,8 +49,10 @@ pub const Gap = enum {
     given_to_every_package,
     /// `hosts`, on Windows. No answer in this version, which holds no list of hosts.
     names_asked,
-    /// `processor_time`, on macOS.
+    /// `processor_time`, on macOS, and on Linux without a control group.
     let_go,
+    /// `memory`, on Linux without a control group.
+    held_outside,
 
     /// The promise that is held but for this.
     pub fn promise(gap: Gap) Promise {
@@ -58,6 +60,7 @@ pub const Gap = enum {
             .mode_outside, .given_to_every_package => .files,
             .names_asked => .hosts,
             .let_go => .processor_time,
+            .held_outside => .memory,
         };
     }
 
@@ -68,6 +71,7 @@ pub const Gap = enum {
             .given_to_every_package => "the program can read what this machine lets every app package read, as the system's own folders and the installed programs, and write what it lets every one write, though it was not given it",
             .names_asked => "the program can have the system look up any name, and so tell something out by the names it asks for",
             .let_go => "it is looked at in steps. What a process took after the last look at it is not counted where its parent let go of it, and where that parent ended with it, up to as much again of what others took is not. So a program of many short processes can take more",
+            .held_outside => "it is looked at in steps, and only what the program's processes hold themselves is counted. Files that are in memory, those of a `/tmp` that is kept there among them, and what the system holds for the program are not",
         };
     }
 };
@@ -94,7 +98,7 @@ pub const Cause = enum {
             .sandbox_exec_missing => "/usr/bin/sandbox-exec is not there, or starts no program, as where this process is in a sandbox itself",
             .windows_too_old => "it needs Windows 11 24H2 or later, and no edition of Windows Server has it yet",
             .no_room_left => "Windows has no room for more walls: it can keep those of a program that started others until the next restart, which frees them",
-            .group_refused => "this system gives the user no control group; it takes a systemd of the user's own, and systemd-run to ask it",
+            .group_refused => "this system gives the user no control group, which alone holds a share of the processors; it takes a systemd of the user's own, and systemd-run to ask it",
             .share_not_held => "this system holds no share of the processors; what a program takes of them in all, `processor_time`, can be limited instead",
             .unwritten => "this version of the package does not hold it on this system",
             .system_unknown => "this system has no walls this package knows",

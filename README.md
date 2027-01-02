@@ -15,8 +15,7 @@ Each of these is refused by name, before anything is started. None is answered b
 
 - **A terminal inside, on Windows.** `.stdio = .pty` is `error.NoTerminal`.
 - **Linux without user namespaces.** Every promise is `namespaces_refused`.
-- **Linux without a control group.** The limits that need one are `group_refused`; a plan without
-  them starts.
+- **A share of the processors on Linux without a control group**: `group_refused`.
 - **A list of hosts.** `Network.hosts` is `unwritten` on every system. The network is closed or
   open, and on Windows closed alone.
 
@@ -108,17 +107,18 @@ started when you call `finish` or when your own program ends, however that happe
 | No network, this machine's own ports included | yes | yes | yes |
 | Nothing outlives the program | yes | yes | yes |
 | Running time | yes | yes | yes |
-| Memory | yes, with a control group | looked at in steps | yes |
-| Processes at once | yes, with a control group; each thread counts as one | none but the program: yes; more: looked at in steps | yes |
-| Processor time in all | looked at in steps, with a control group | in part: looked at in steps, and what a process took that its parent let go of is not counted in full | looked at in steps |
+| Memory | yes, with a control group; without: in part, looked at in steps, and what is in files in memory is not counted | looked at in steps | yes |
+| Processes at once | yes, with a control group; without: none but the program: yes; more: looked at in steps; each thread counts as one | none but the program: yes; more: looked at in steps | yes |
+| Processor time in all | looked at in steps; without a control group in part, as on macOS | in part: looked at in steps, and what a process took that its parent let go of is not counted in full | looked at in steps |
 | A share of the processors | yes, with a control group | no | yes |
 
 How each wall is made and proven is in [the design](docs/design.md).
 
 A limit looked at in steps can be passed for a moment before the program is ended. A plan that
 asks for one says that this will do (`Accepted.sampled`), or nothing is started. For a promise held
-in part it names the gap: `.partial = .let_go` for the processor time on macOS, and
-`.partial = .given_to_every_package` for the folders on Windows.
+in part it names the gap: `.partial = .let_go` for the processor time on macOS,
+`.partial = .given_to_every_package` for the folders on Windows, and on Linux without a control
+group `.partial = .let_go` and `.partial = .held_outside`, for the memory.
 
 On Windows the helper puts the program into its job right after it started it, suspended. A helper
 that is killed in between leaves that process there. It has run nothing, and never does.

@@ -43,13 +43,20 @@ const namespaces = 0x00020000 | 0x02000000 | 0x04000000 | 0x08000000 | 0x1000000
 /// Requests of `ioctl` that type into a terminal, or paste into a console.
 const types_into_terminal = [_]u32{ 0x5412, 0x541c };
 
-/// Closes this process, and all it starts, to those calls. `NO_NEW_PRIVS` has to be set.
-pub fn close(steps: Steps) void {
-    steps.pass("seccomp", system.filterCalls(&program));
+/// Closes this process, and all it starts, to those calls. `NO_NEW_PRIVS` has to be set. One that is
+/// to stay `alone` starts no other, and no thread.
+pub fn close(steps: Steps, alone: bool) void {
+    steps.pass("seccomp", system.filterCalls(if (alone) &lone else &program));
 }
 
-/// The filter, put together once, by the compiler.
-const program = made: {
+/// The calls of x86-64 that start a process and have no flags. Arm64 has none of them.
+const starting: []const system.Call = if (builtin.target.cpu.arch == .x86_64) &.{ .fork, .vfork } else &.{};
+
+/// The two filters, each put together once, by the compiler.
+const program = made(false)[0..made(false).len].*;
+const lone = made(true)[0..made(true).len].*;
+
+fn made(comptime alone: bool) []const Instruction {
     @setEvalBranchQuota(10_000);
     var list: []const Instruction = &.{
         load(architecture_at),
@@ -63,6 +70,10 @@ const program = made: {
         give(verdict.kill),
     };
     for (refused) |call| list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(not_permitted) };
+    // As a control group refuses one more.
+    if (alone) for (starting ++ &[_]system.Call{.clone}) |call| {
+        list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(verdict.refuse(.AGAIN)) };
+    };
     list = list ++ [_]Instruction{
         // What these two are asked lies in memory, where no filter reads: libc then asks `clone`
         // and `openat`, whose does not.
@@ -102,8 +113,8 @@ const program = made: {
     };
     for (giving ++ olderGiving()) |each| list = list ++ refuseOwnersRights(each);
     list = list ++ [_]Instruction{give(verdict.allow)};
-    break :made list[0..list.len].*;
-};
+    return list;
+}
 
 /// A file made or changed by `each` runs as whoever starts it, and as nobody else.
 fn refuseOwnersRights(each: Giving) []const Instruction {

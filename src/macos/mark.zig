@@ -3,7 +3,7 @@
 //! would be. So they are found whatever they have done with their parents, groups and sessions.
 const std = @import("std");
 const system = @import("system.zig");
-const Account = @import("account.zig").Account;
+const Account = @import("../account.zig").Account;
 const Allocator = std.mem.Allocator;
 const Process = system.Process;
 const Span = system.Span;

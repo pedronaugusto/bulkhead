@@ -44,7 +44,7 @@ const Place = struct {
             .argv = &.{ place.helper, does },
             .cwd = given,
             .folders = &.{.{ .path = given, .access = .write }},
-        }, .{ .helper = place.helper, .temporary = place.temporary }, .program);
+        }, .{ .helper = place.helper, .temporary = place.temporary }, .program, .looks);
         errdefer start.drop(&first, io, report);
         return start.begun(&first, io, report);
     }
@@ -159,7 +159,7 @@ test "a folder to read that a link leads into one to write is refused, as if it 
     // Whoever may write above it could rename it, and make another in its place.
     const plan: root.Plan = .{ .argv = &.{ place.helper, "stands" }, .cwd = given, .folders = &.{ .{ .path = given, .access = .write }, .{ .path = beside, .access = .read } } };
     try plan.check();
-    try std.testing.expectError(error.ReadInsideWritten, start.launch(gpa, io, plan, .{ .helper = place.helper, .temporary = place.temporary }, .program));
+    try std.testing.expectError(error.ReadInsideWritten, start.launch(gpa, io, plan, .{ .helper = place.helper, .temporary = place.temporary }, .program, .looks));
     try expect(try place.isClear());
 }
 

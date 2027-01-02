@@ -84,7 +84,7 @@ pub fn start(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Repo
     try trial(gpa, io, plan, options, report);
     if (report.refused(plan) != null) return error.NotHeld;
 
-    var started = try launch(gpa, io, plan, options, .program);
+    var started = try launch(gpa, io, plan, options, .program, if (needsGroup(plan.limits) and report.group == null) .group else .looks);
     errdefer drop(&started, io, report);
     return begun(&started, io, report);
 }
@@ -128,17 +128,10 @@ fn trial(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) 
         while (asked.next()) |promise| report.answers.set(promise, .{ .unavailable = .system_unknown });
         return;
     }
-    // Without a control group to be had, the walls may stand all the same: the other answers are
-    // then a trial's without the limits.
-    if (needsGroup(plan.limits)) if (try tryOnce(gpa, io, plan, options, report)) return;
-    var unlimited = plan;
-    if (system.has_groups) unlimited.limits = .{ .time = plan.limits.time };
-    if (try tryOnce(gpa, io, unlimited, options, report)) {
-        const failed = report.failed;
-        system.answer(plan, if (failed) |*step| step.name() else null, false, report);
-        return;
-    }
-    return error.HelperFailed;
+    // Without a control group to be had, the walls may stand all the same, and the limits be looked
+    // at.
+    if (needsGroup(plan.limits)) if (try tryOnce(gpa, io, plan, options, .group, report)) return;
+    if (!try tryOnce(gpa, io, plan, options, .looks, report)) return error.HelperFailed;
 }
 
 /// Whether there is a limit beside the time.
@@ -151,12 +144,16 @@ fn needsGroup(limits: plan_file.Limits) bool {
     return system.has_groups and isLimited(limits);
 }
 
+/// What holds the limits beside the time: a control group, or the helper by looking at them and by
+/// what else the system has.
+pub const Holder = enum { group, looks };
+
 /// One trial of `plan`, its answers in `report`. False where the control group was not to be had.
-fn tryOnce(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) StartError!bool {
-    const grouped = needsGroup(plan.limits);
+fn tryOnce(gpa: Allocator, io: Io, plan: Plan, options: Options, holder: Holder, report: *Report) StartError!bool {
+    const grouped = holder == .group;
     // What asks for the group may not be there, or may end with no word.
     const asking = "control group: systemd-run, which asks for it";
-    var tried = launch(gpa, io, plan, options, .trial) catch |err| {
+    var tried = launch(gpa, io, plan, options, .trial, holder) catch |err| {
         if (err != error.HelperFailed or !grouped) return err;
         report.group = .of(asking, 0);
         return false;
@@ -442,7 +439,7 @@ pub const Started = struct {
 };
 
 /// The helper with its order, all it needs made beside it. Apart from `start` for the tests.
-pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum { trial, program }) StartError!Started {
+pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum { trial, program }, holder: Holder) StartError!Started {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -457,7 +454,7 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
         removeAfter(io, base);
         gpa.free(base);
     }
-    const grouped = needsGroup(plan.limits);
+    const grouped = holder == .group;
     var links: std.ArrayList(wire.Order.Link) = .empty;
     for (plan.folders, resolved.folders) |called, folder|
         if (!std.mem.eql(u8, called.path, folder.path)) try links.append(arena, .{ .at = called.path, .to = folder.path });
@@ -483,6 +480,7 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
             .processor_microseconds = if (resolved.limits.processor_time) |time| countOf(.microsecond, time) else null,
             .processes = resolved.limits.processes,
         } else null,
+        .grouped = grouped,
     };
     const message = try wire.encode(arena, order);
 

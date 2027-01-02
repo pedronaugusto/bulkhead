@@ -101,6 +101,13 @@ beside it says only that there may be something to read, as the program can send
   `Delegate=yes`. Memory that runs out ends the whole group: a program with one of its processes
   gone is in no state it knows. No controller refuses processor time in all, so the group's account
   is read every 50 ms.
+- **Without a control group** the first process inside looks at all others every 25 ms, in the `/proc`
+  of their namespace, by the clock and whatever signals it is sent. What was let go of by its parent
+  comes to it to be waited for, so that is counted too; what ends with a parent that takes no word of
+  its children is not. Memory is what the processes hold themselves, and where that is over the
+  limit it is asked again with what they share counted once. Files kept in memory belong to no
+  process, so that answer is partial. To start no other process at all is refused by seccomp, which
+  is a wall. Nothing but a group holds a share of the processors.
 
 All rights in the namespace are dropped, and none can be gained, before the program begins.
 
@@ -230,8 +237,8 @@ Who will not wait cancels `finish`. All has been told to end by then.
 
 ## What is left out
 
-- **A terminal inside on Windows**, **Linux without namespaces**, and **on Linux without a control group the
-  limits that need one**. Each is refused by name in this version. With Landlock and seccomp alone a
+- **A terminal inside on Windows**, **Linux without namespaces**, and **on Linux without a control group a
+  share of the processors**. Each is refused by name in this version. With Landlock and seccomp alone a
   program still sees that a file outside is there and can change its mode, so that would have to be
   an answer of its own and not `enforced`.
 - **A list of hosts.** It takes a door in the network's wall, and a gate outside that looks names up

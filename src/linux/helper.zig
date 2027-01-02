@@ -13,6 +13,7 @@ const quiet = @import("quiet.zig");
 const root = @import("root.zig");
 const step = @import("steps.zig");
 const system = @import("system.zig");
+const Looks = @import("taken.zig").Looks;
 const units = @import("aegis").units;
 const wire = @import("../wire.zig");
 const Signal = system.Signal;
@@ -37,7 +38,7 @@ pub fn run(arena: Allocator, order: wire.Order, channel: system.File, tell: wire
     const word_step = "word of what is asked and answered";
     pass(word_step, system.signalOn(channel, .{ .ACCMODE = .RDWR, .ASYNC = true }, changed));
     pass(word_step, system.signalOn(answers[0], .{ .ACCMODE = .RDONLY, .ASYNC = true, .NONBLOCK = true }, changed));
-    const group: ?Group = if (order.limits) |limits| .make(arena, limits, refused) else null;
+    const group: ?Group = if (order.limits) |limits| if (order.grouped) .make(arena, limits, refused) else null else null;
     const outer: Outer = .{ .began = began[0], .ended = ended[0], .asks = asks[1], .answers = answers[0], .channel = channel, .group = group, .arena = arena };
 
     const steps: Steps = .{ .to = began[1] };
@@ -111,6 +112,11 @@ const Outer = struct {
                     if (system.ready(outer.channel).closed) _ = system.send(end_all, .{ .one = middle_one });
                     var byte: [1]u8 = undefined;
                     while (readOne(outer.answers, &byte)) {
+                        if (std.enums.fromInt(Passed, byte[0])) |limit| {
+                            if (over == null) over = limit.of();
+                            _ = system.send(end_all, .{ .one = middle_one });
+                            continue;
+                        }
                         // One that nobody asked for says nothing, and a byte that is no answer
                         // shows nothing.
                         if (asked == null) continue;
@@ -142,7 +148,8 @@ const Outer = struct {
     /// What the group's account of the processors may come to, the walls' own making left out.
     fn mostSpent(outer: Outer, order: wire.Order) ?u64 {
         const limits = order.limits orelse return null;
-        return (outer.group.?.spent() orelse 0) +| (limits.processor_microseconds orelse return null);
+        const group = outer.group orelse return null;
+        return (group.spent() orelse 0) +| (limits.processor_microseconds orelse return null);
     }
 
     /// Sends in what the caller asks next, null where it asks nothing.
@@ -258,6 +265,31 @@ const Line = struct {
 /// What the first process inside says of what was asked, a byte each.
 const Answer = enum(u8) { paused, pause_not_shown, unpaused };
 
+/// A limit the first process inside saw passed, said unasked among its answers.
+const Passed = enum(u8) {
+    memory = 101,
+    processor_time,
+    processes,
+
+    fn of(limit: Passed) wire.Word.Limit {
+        return switch (limit) {
+            .memory => .memory,
+            .processor_time => .processor_time,
+            .processes => .processes,
+        };
+    }
+
+    fn by(limit: wire.Word.Limit) ?Passed {
+        return switch (limit) {
+            .memory => .memory,
+            .processor_time => .processor_time,
+            .processes => .processes,
+            // No look of its is for these.
+            .processor, .time => null,
+        };
+    }
+};
+
 /// Makes the namespaces and the process that is the first in them, and ends with it.
 fn middle(steps: Steps, arena: Allocator, order: wire.Order, line: Line, alive: system.File) noreturn {
     const outside = readable(steps, arena, order, "a file outside, to prove the walls by");
@@ -320,6 +352,11 @@ fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, l
     steps.pass("no more namespaces", step.put("/proc/sys/user/max_user_namespaces", "0"));
     root.closeMachine(steps, arena);
     steps.pass("the working folder", system.enterFolder(print(steps, arena, "{s}", .{order.cwd})));
+    var looks: ?Looks = if (order.limits) |limits| if (order.grouped) null else .of(arena, limits) else null;
+    if (looks) |*its| {
+        // Seen from here once before the program is there to take anything.
+        _ = its.look() catch steps.refuse("a look at what is taken", 0);
+    }
 
     const forked = system.fork();
     steps.pass("the program's process", forked);
@@ -335,7 +372,15 @@ fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, l
     var held = false;
     var kept: quiet.Kept = .{};
     while (true) {
-        const signal = system.nextSignal(if (stopping == null) null else .literal("1ms")) orelse {
+        // By the clock and before any signal, as the program can send those without end. What is
+        // stopped takes nothing.
+        if (looks) |*its| if (!held) if (its.passed() catch system.exit(0)) |limit| {
+            if (Passed.by(limit)) |passed| _ = system.write(line.answers, &.{@backingInt(passed)});
+            looks = null;
+        };
+        const within: ?Span = if (stopping != null) .literal("1ms") else if (held) null else if (looks) |*its| its.left() else null;
+        const signal = system.nextSignal(within) orelse {
+            if (stopping == null) continue;
             const waited = system.now().saturatingSub(stopping.?);
             const whole = quiet.isQuiet();
             if (whole or waited.compare(.literal("5s")) != .lt) {
@@ -383,7 +428,7 @@ fn start(steps: Steps, arena: Allocator, order: wire.Order, rules: []const landl
     }
     dropRights(steps);
     landlock.close(steps, rules);
-    filter.close(steps);
+    filter.close(steps, if (order.limits) |limits| limits.processes == 1 and !order.grouped else false);
     prove(steps, arena, order, outside);
     const program = print(steps, arena, "{s}", .{order.program});
     steps.pass(wire.program_step, runnable(program));

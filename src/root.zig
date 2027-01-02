@@ -70,11 +70,13 @@ test {
         .linux => {
             _ = @import("caller_test.zig");
             _ = @import("linux/breaker_test.zig");
+            _ = @import("account_test.zig");
             _ = @import("linux/group_test.zig");
+            _ = @import("linux/taken_test.zig");
         },
         .macos => {
             _ = @import("caller_test.zig");
-            _ = @import("macos/account_test.zig");
+            _ = @import("account_test.zig");
             _ = @import("macos/breaker_test.zig");
             _ = @import("macos/helper.zig");
             _ = @import("macos/start_test.zig");

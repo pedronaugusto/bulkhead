@@ -33,8 +33,10 @@ pub const Order = struct {
     environ: []const plan_file.Variable,
     network: Way,
     milliseconds: ?u64 = null,
-    /// Null where none is asked for, and the helper then needs no control group.
+    /// Null where none is asked for.
     limits: ?Limits = null,
+    /// On Linux, whether a control group holds the limits. Without one they are looked at.
+    grouped: bool = false,
 
     pub const Link = struct { at: []const u8, to: []const u8 };
 
