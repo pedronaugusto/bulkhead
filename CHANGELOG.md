@@ -9,10 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Breaking
 
 - `Gap` has one more, `held_outside`. Migration: a `switch` over it names it.
+- `StartError` holds no `NoTerminal`, so `check` and `start` return none: `.stdio = .pty` is refused nowhere. Migration: leave it out of a `switch`.
 
 ### Added
 
-- On Linux and macOS a program may have a terminal of its own, `.stdio = .pty`: it leads the terminal's session, so a shell in it has its jobs, and what is typed interrupts it. On Windows it is refused by `error.NoTerminal`, as before.
+- A program may have a terminal of its own, `.stdio = .pty`, and what is typed there interrupts it. On Linux and macOS it leads the terminal's session, so a shell in it has its jobs. On Windows it is on a console made for this start alone, with its helper.
 - On Linux without a control group the limits are looked at instead of refused: `processes` is `sampled`, and `enforced` where it is 1, `processor_time` is `.{ .partial = .let_go }` and `memory` `.{ .partial = .held_outside }`. A plan that does not accept that is refused, as before.
 
 ### Changed

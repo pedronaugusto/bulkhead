@@ -13,7 +13,6 @@ name that the lesser answer will do.
 
 Each of these is refused by name, before anything is started. None is answered by a weaker wall.
 
-- **A terminal inside, on Windows.** `.stdio = .pty` is `error.NoTerminal`.
 - **Linux without user namespaces.** Every promise is `namespaces_refused`.
 - **A share of the processors on Linux without a control group**: `group_refused`.
 - **A list of hosts.** `Network.hosts` is `unwritten` on every system. The network is closed or

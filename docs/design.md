@@ -181,9 +181,9 @@ does. By path it works.
 
 ## A terminal
 
-On `Options.stdio = .pty` the program has a terminal as it would without walls. The helper is given it
-as plain streams and never as its own, so no session has it until the program makes one and takes
-it. What is typed then reaches the program and its jobs by the system's own rules, with no word of
+On `Options.stdio = .pty` the program has a terminal as it would without walls. On Linux and macOS the
+helper is given it as plain streams and never as its own, so no session has it until the program makes
+one and takes it. What is typed then reaches the program and its jobs by the system's own rules, with no word of
 the helper's in between, and the terminal's end is told to the program itself.
 
 - **Linux**: of the machine's terminals none is there. The program's own stands at `/dev/console`, so
@@ -193,6 +193,12 @@ the helper's in between, and the terminal's end is told to the program itself.
   read, among which the system looks for what a terminal is called. The system holds a process that
   leads a terminal's session in its end until all that was written there is read. For one that is
   ended, by a limit or by the caller, that is a second at most: then the rest is thrown away.
+- **Windows**: a console belongs to the processes on it, and the program can only be put on one by being
+  started from it. So the helper is on it too, and nobody else: conduit makes a console for each start.
+  The program can read what is typed there, write, rename and resize it, and send its two events to
+  all on it. The helper reads and writes nothing there, as its words go by the channel, and passes
+  over both events. Ctrl-C is turned on for the program whether or not the caller passes it over, as
+  the system hands that on to every process that is started.
 - No program inside makes another terminal. On macOS that would be to reach the user's others.
 - A trial runs on a terminal made for it. The caller's would end with it on macOS, where a
   session's end takes its terminal from everyone.
@@ -237,10 +243,10 @@ Who will not wait cancels `finish`. All has been told to end by then.
 
 ## What is left out
 
-- **A terminal inside on Windows**, **Linux without namespaces**, and **on Linux without a control group a
-  share of the processors**. Each is refused by name in this version. With Landlock and seccomp alone a
-  program still sees that a file outside is there and can change its mode, so that would have to be
-  an answer of its own and not `enforced`.
+- **Linux without namespaces**, and **on Linux without a control group a share of the processors**. Each
+  is refused by name in this version. With Landlock and seccomp alone a program still sees that a file
+  outside is there and can change its mode, so that would have to be an answer of its own and not
+  `enforced`.
 - **A list of hosts.** It takes a door in the network's wall, and a gate outside that looks names up
   itself. It is refused as `unwritten`.
 - **A folder to deny inside one to write.** Renames and links get round it. Name the folders one by

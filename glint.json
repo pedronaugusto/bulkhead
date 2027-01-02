@@ -6,6 +6,7 @@
     "src/given.zig",
     "src/place.zig",
     "src/stand_in.zig",
+    "src/linux/below.zig",
     "src/linux/breaker.zig",
     "src/linux/running.zig",
     "src/macos/breaker.zig",

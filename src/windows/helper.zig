@@ -70,7 +70,9 @@ fn carry(arena: Allocator, order: wire.Order, channel: pipe.End, began: u64) err
 
     // No end where it is further off than the system counts.
     const until = if (order.milliseconds) |milliseconds| began +| milliseconds *| units_in_millisecond else null;
-    if (order.terminal and system.SetConsoleCtrlHandler(&leaveToProgram, 1) == 0) failed("the terminal");
+    // A caller that passes Ctrl-C over hands that on to all that is started from it. The program is to
+    // hear it, and this process not.
+    if (order.terminal and (system.SetConsoleCtrlHandler(null, 0) == 0 or system.SetConsoleCtrlHandler(&leaveToProgram, 1) == 0)) failed("the terminal");
     const process = start(try wide(arena, order.program), try command_line.of(arena, order.argv), .{ .console = if (order.terminal) .own else .none, .walls = walls, .cwd = cwd, .variables = variables, .streams = ownStreams() }, held.handle, "the program's start");
     // This process holds the limits, so it is not to wait for a processor behind all that the
     // program starts. Only now, as the program takes over the class of a caller that runs behind

@@ -8,7 +8,6 @@ const report_file = @import("report.zig");
 
 pub const possible = true;
 pub const has_groups = false;
-pub const has_terminals = true;
 
 /// Makes a folder that is this user's alone.
 pub fn makeFolder(_: std.mem.Allocator, io: std.Io, path: []const u8) !void {

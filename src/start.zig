@@ -28,7 +28,7 @@ pub const Options = struct {
     /// caller's can be typed into. On `.pty` the program has a terminal of its own, as it would
     /// without walls: it leads the terminal's session, so what is typed there interrupts it, and it
     /// is told of a new size and of the terminal's end. `conduit.Pty.releaseSlave` comes after the
-    /// start, as conduit says. On Windows `.pty` is `error.NoTerminal`.
+    /// start, as conduit says.
     stdio: conduit.Child.Stdio = .ignore,
     /// An installed helper to start in place of the one carried here, by its whole path. A system
     /// that gives the right to make walls to a path needs one. On Windows the helper runs in the
@@ -49,8 +49,6 @@ pub const StartError = error{
     NotHeld,
     /// The system refused a step that had passed in the trial: the report names it.
     SetupFailed,
-    /// The streams asked for are a terminal, which this package does not hold inside on Windows.
-    NoTerminal,
     /// A folder, or the working folder, is not there or is no folder.
     FolderNotFound,
     /// The program is not there inside, or may not be run: the report has the system's number.
@@ -121,7 +119,6 @@ pub fn drop(started: *Started, io: Io, report: *Report) void {
 }
 
 fn trial(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) StartError!void {
-    if (options.stdio == .pty and !system.has_terminals) return error.NoTerminal;
     try plan.check();
     if (!system.possible) {
         var asked = plan.asked().iterator();

@@ -1,7 +1,6 @@
 //! All the caller does, with a helper that makes no walls: the order sent, the words heard, what
 //! is asked and answered, and the ends. It needs nothing of the system's, so it runs on every one.
 const std = @import("std");
-const conduit = @import("conduit");
 const root = @import("root.zig");
 const start = @import("start.zig");
 
@@ -161,15 +160,4 @@ test "a folder to read that a link leads into one to write is refused, as if it 
     try plan.check();
     try std.testing.expectError(error.ReadInsideWritten, start.launch(gpa, io, plan, .{ .helper = place.helper, .temporary = place.temporary }, .program, .looks));
     try expect(try place.isClear());
-}
-
-test "where no terminal is to be had inside, it is refused by name, before anything is made" {
-    if (start.system.has_terminals) return error.SkipZigTest;
-    // Not opened, as it is never looked at.
-    var terminal: conduit.Pty = undefined;
-    const plan: root.Plan = .{ .argv = &.{"/bin/sh"}, .cwd = "/", .folders = &.{} };
-    const options: root.Options = .{ .stdio = .{ .pty = &terminal } };
-    var report: root.Report = .{};
-    try std.testing.expectError(error.NoTerminal, root.start(gpa, io, plan, options, &report));
-    try std.testing.expectError(error.NoTerminal, root.check(gpa, io, plan, options));
 }

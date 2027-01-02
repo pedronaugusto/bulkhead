@@ -1,9 +1,10 @@
 //! Programs on a console of their own.
 const std = @import("std");
 const conduit = @import("conduit");
-const root = @import("../root.zig");
 const given_file = @import("../given.zig");
 const Given = given_file.Given;
+const Place = @import("../place.zig").Place;
+const system = @import("system.zig");
 
 const io = std.testing.io;
 const gpa = std.testing.allocator;
@@ -52,7 +53,38 @@ test "a console is as wide and as high as it was asked for" {
     try expect(term == .exited);
 }
 
-test "what is typed interrupts a program on a console, and not its helper" {
-    const term = try ended("set /p x=ask:& set /p y=again:", &.{"ask:"}, "\x03", null);
-    try expect(term == .exited and term.exited == 0xC000013A);
+/// How a program of the tests' own ends on a console where `key` is typed once it has said `said`.
+fn typedTo(way: []const u8, what: []const u8, said: ?[]const u8, key: []const u8) !conduit.Child.Term {
+    var place = try Place.make();
+    defer place.deinit();
+    var terminal: conduit.Pty = try .open(gpa, io, .{});
+    defer terminal.close(io);
+    var program = try given_file.startedWith(try place.plan(way, what), .{ .stdio = .{ .pty = &terminal } });
+    defer program.deinit(io);
+    terminal.releaseSlave(io);
+    var buffer: [16 << 10]u8 = undefined;
+    var talk = program.child.expect(&buffer).?;
+    try talk.start(io);
+    defer talk.deinit(io);
+    if (said) |word| try hears(&talk, word);
+    if (key.len != 0) try talk.send(io, key);
+    return (try program.child.waitTimeout(io, .{ .duration = .{ .raw = .fromSeconds(30), .clock = .awake } })) orelse {
+        std.debug.print("{s} still runs, after \"{f}\"\n", .{ way, std.zig.fmtString(talk.pending(io)) });
+        return error.StillRunning;
+    };
+}
+
+test "Ctrl-C typed on its console ends a program, whether its caller passes that over or not" {
+    defer _ = system.SetConsoleCtrlHandler(null, 0);
+    for ([_]i32{ 0, 1 }) |passed_over| {
+        errdefer std.debug.print("the caller passes it over: {d}\n", .{passed_over});
+        try expect(system.SetConsoleCtrlHandler(null, passed_over) != 0);
+        const term = try typedTo("listen", "begun", "begun", "\x03");
+        try expect(term == .exited and term.exited == 0xC000013A);
+    }
+}
+
+test "the events a program sends to all on its console end nothing but itself" {
+    const term = try typedTo("call", "7", null, "");
+    try expect(term == .exited and term.exited == 7);
 }

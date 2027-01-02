@@ -4,6 +4,7 @@ const conduit = @import("conduit");
 const root = @import("root.zig");
 const given_file = @import("given.zig");
 const Given = given_file.Given;
+const is_linux = @import("builtin").target.os.tag == .linux;
 
 const io = std.testing.io;
 const gpa = std.testing.allocator;
@@ -46,13 +47,24 @@ const Spoken = struct {
 
     fn hears(spoken: *Spoken, what: []const u8) !void {
         _ = spoken.talk.until(io, what, patience) catch |err| {
-            std.debug.print("{t}, waiting for \"{s}\" after \"{s}\"\n", .{ err, what, spoken.talk.pending(io) });
+            std.debug.print("{t}, waiting for \"{s}\"", .{ err, what });
+            spoken.tell();
             return err;
         };
     }
 
+    /// What was said and not waited for, and how each process is.
+    fn tell(spoken: *Spoken) void {
+        std.debug.print(", after \"{s}\"\n", .{spoken.talk.pending(io)});
+        if (is_linux) if (spoken.program.child.processId()) |outer| @import("linux/below.zig").print(io, outer);
+    }
+
     fn ends(spoken: *Spoken) !conduit.Child.Term {
-        return (try spoken.program.child.waitTimeout(io, patience)) orelse error.StillRunning;
+        return (try spoken.program.child.waitTimeout(io, patience)) orelse {
+            std.debug.print("it still runs", .{});
+            spoken.tell();
+            return error.StillRunning;
+        };
     }
 
     fn end(spoken: *Spoken) void {
@@ -100,19 +112,36 @@ test "what is typed interrupts and stops the jobs of a shell on a terminal, and 
     try spoken.begin("echo begun; exec /bin/sh -i");
     defer spoken.end();
     try spoken.hears("begun");
-    // What is typed is shown as well, so no word waited for is typed as it is.
-    try spoken.talk.send(io, "sh -c 'echo fir\"\"st; sleep 600'\n");
-    try spoken.hears("first");
+    // No word waited for is shown as it is typed.
+    try spoken.talk.send(io, "PS1=rea\"\"dy:\n");
+    try spoken.hears("ready:");
+    // A key is typed only once the job has answered, and it starts no program: a shell that has just
+    // begun another can use a key up, and the other goes on. And a line is typed only once the shell
+    // asks for one: the job could read it after the key and before the key's signal ends it.
+    const job = "sh -c 'while :; do read word && echo hea\"\"rd $word; done'\n";
+    try spoken.talk.send(io, job ++ "one\n");
+    try spoken.hears("heard one");
     try spoken.talk.send(io, "\x03");
+    try spoken.hears("ready:");
     try spoken.talk.send(io, "echo interrup\"\"ted $?\n");
     try spoken.hears("interrupted 130");
-    try spoken.talk.send(io, "sh -c 'echo sec\"\"ond; sleep 600'\n");
-    try spoken.hears("second");
+    try spoken.hears("ready:");
+    try spoken.talk.send(io, job ++ "two\n");
+    try spoken.hears("heard two");
     try spoken.talk.send(io, "\x1a");
-    try spoken.hears("topped");
+    try spoken.hears("ready:");
     try spoken.talk.send(io, "echo go\"\"es on\n");
     try spoken.hears("goes on");
-    try spoken.talk.send(io, "kill %1; kill -CONT %1; wait; exit 5\n");
+    try spoken.hears("ready:");
+    // Brought back, it reads on, and is interrupted as before. A shell with a stopped job would not
+    // exit.
+    try spoken.talk.send(io, "fg\n");
+    try spoken.hears("while");
+    try spoken.talk.send(io, "three\n");
+    try spoken.hears("heard three");
+    try spoken.talk.send(io, "\x03");
+    try spoken.hears("ready:");
+    try spoken.talk.send(io, "exit 5\n");
     const term = try spoken.ends();
     try expect(term == .exited and term.exited == 5);
 }

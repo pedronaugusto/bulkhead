@@ -8,7 +8,7 @@ const system = @import("system.zig");
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 65_535;
 
-const Way = enum { read, list, write, remove, replace, connect, resolve, end, handle, detached, say, exit, spin, take, many, beat, tree, stopped, unopened, starter, churn, host, put, crowd, pour, class, wait };
+const Way = enum { read, list, write, remove, replace, connect, resolve, end, handle, detached, say, exit, spin, take, many, beat, tree, stopped, unopened, starter, churn, host, put, crowd, pour, class, wait, listen, call };
 
 pub fn main(init: std.process.Init) void {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch system.ExitProcess(untried_status);
@@ -54,11 +54,7 @@ fn tried(init: std.process.Init, way: Way, what: []const u8) !u32 {
         .handle => if (SetEvent(@ptrFromInt(try std.fmt.parseInt(usize, what, 10))) != 0) 0 else system.GetLastError(),
         // A program that is to be no part of the job this one is in.
         .detached => begun(init, "beat", what, 0x01000000),
-        .say => said: {
-            var count: u32 = 0;
-            const out = system.GetStdHandle(@bitCast(@as(i32, -11))) orelse break :said untried_status;
-            break :said if (system.WriteFile(out, what.ptr, @intCast(what.len), &count, null) != 0) 0 else system.GetLastError();
-        },
+        .say => said(what),
         .exit => try std.fmt.parseInt(u32, what, 10),
         .spin => while (true) std.atomic.spinLoopHint(),
         // So many MiB, each written to.
@@ -125,6 +121,19 @@ fn tried(init: std.process.Init, way: Way, what: []const u8) !u32 {
         // Each thread is made stopped and let go here. One found going before that was let go by
         // another, and that is said by a file beside the one that is written to.
         .put => try puttingThreads(arena, what),
+        // One that says so and waits, with no word of its own for what is typed.
+        .listen => listening: {
+            const refused = said(what);
+            system.Sleep(60_000);
+            break :listening refused;
+        },
+        // One that sends both of its console's events to all on it and passes them over itself.
+        .call => calling: {
+            if (system.SetConsoleCtrlHandler(&passOver, 1) == 0) break :calling system.GetLastError();
+            for ([_]u32{ 0, 1 }) |event| if (GenerateConsoleCtrlEvent(event, 0) == 0) break :calling system.GetLastError();
+            system.Sleep(500);
+            break :calling try std.fmt.parseInt(u32, what, 10);
+        },
         .wait => waited: {
             system.Sleep(try std.fmt.parseInt(u32, what, 10));
             break :waited 0;
@@ -214,6 +223,17 @@ fn resolved(name: [:0]const u16) u32 {
     return @bitCast(GetAddrInfoW(name, null, null, &found));
 }
 
+fn said(what: []const u8) u32 {
+    var count: u32 = 0;
+    const out = system.GetStdHandle(@bitCast(@as(i32, -11))) orelse return untried_status;
+    return if (system.WriteFile(out, what.ptr, @intCast(what.len), &count, null) != 0) 0 else system.GetLastError();
+}
+
+fn passOver(_: u32) callconv(.winapi) i32 {
+    return 1;
+}
+
+extern "kernel32" fn GenerateConsoleCtrlEvent(event: u32, group: u32) callconv(.winapi) i32;
 extern "kernel32" fn MoveFileExW(from: [*:0]const u16, to: [*:0]const u16, flags: u32) callconv(.winapi) i32;
 extern "kernel32" fn GetPriorityClass(process: system.Handle) callconv(.winapi) u32;
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) u32;
