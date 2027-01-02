@@ -171,8 +171,8 @@ another: some fill the machine, and some take the time.
 A test program tries each way past the walls twice: outside, where it has to get through, and
 inside, where it has to be refused. Where the machine makes no walls such a test is skipped and
 says so. `-Dwalls=made` turns that skip into a failure, and `-Dwalls=lesser` is for a Linux that
-lets no namespace be made: each start is then one without. Both also run the tests that send a signal to every process and those that reach
-the network: give them on a machine that is nobody's.
+lets no namespace be made: each start is then one without. Both also run the tests that send a
+signal to every process and those that reach the network: give them on a machine that is nobody's.
 
 ## Licence
 

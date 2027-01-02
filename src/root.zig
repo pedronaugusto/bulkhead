@@ -55,6 +55,7 @@ pub const Cause = promise.Cause;
 
 test {
     _ = @import("linux/quiet_test.zig");
+    _ = @import("linux/filter_test.zig");
     _ = @import("begun_test.zig");
     _ = @import("plan_test.zig");
     _ = @import("report_test.zig");

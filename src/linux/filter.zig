@@ -86,14 +86,14 @@ pub const Stands = enum {
 const starting: []const system.Call = if (builtin.target.cpu.arch == .x86_64) &.{ .fork, .vfork } else &.{};
 
 /// A filter, put together once, by the compiler.
-fn Filter(comptime alone: bool, comptime stands: Stands) type {
+pub fn Filter(comptime alone: bool, comptime stands: Stands) type {
     return struct {
-        const instructions = made(alone, stands)[0..made(alone, stands).len].*;
+        pub const instructions = made(alone, stands)[0..made(alone, stands).len].*;
     };
 }
 
 /// The highest number of a call this was written for.
-const last_known = last: {
+pub const last_known = last: {
     @setEvalBranchQuota(10_000);
     var last: u32 = 0;
     for (std.enums.values(system.Call)) |call| last = @max(last, numberOf(call));
@@ -222,7 +222,7 @@ const fourth_argument_at = 40;
 const kind_of_socket = 0xf;
 
 /// The architecture a call names itself by, of `linux/audit.h`.
-const architecture: u32 = switch (builtin.target.cpu.arch) {
+pub const architecture: u32 = switch (builtin.target.cpu.arch) {
     .x86_64 => 0xc000003e,
     .aarch64 => 0xc00000b7,
     else => @compileError("no filter is written for this processor"),
