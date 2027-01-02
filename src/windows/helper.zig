@@ -70,7 +70,8 @@ fn carry(arena: Allocator, order: wire.Order, channel: pipe.End, began: u64) err
 
     // No end where it is further off than the system counts.
     const until = if (order.milliseconds) |milliseconds| began +| milliseconds *| units_in_millisecond else null;
-    const process = start(try wide(arena, order.program), try command_line.of(arena, order.argv), .{ .walls = walls, .cwd = cwd, .variables = variables, .streams = ownStreams() }, held.handle, "the program's start");
+    if (order.terminal and system.SetConsoleCtrlHandler(&leaveToProgram, 1) == 0) failed("the terminal");
+    const process = start(try wide(arena, order.program), try command_line.of(arena, order.argv), .{ .console = if (order.terminal) .own else .none, .walls = walls, .cwd = cwd, .variables = variables, .streams = ownStreams() }, held.handle, "the program's start");
     // This process holds the limits, so it is not to wait for a processor behind all that the
     // program starts. Only now, as the program takes over the class of a caller that runs behind
     // others. No wall rests on it.
@@ -138,7 +139,15 @@ fn listen() u16 {
     return std.mem.bigToNative(u16, at.port);
 }
 
-const How = struct { walls: system.Handle, cwd: [:0]const u16, variables: [:0]const u16, streams: [3]system.Handle };
+const How = struct { walls: system.Handle, cwd: [:0]const u16, variables: [:0]const u16, streams: [3]system.Handle, console: Console = .none };
+
+/// Whether a program is on the console this process is on.
+const Console = enum { none, own };
+
+/// What is typed to interrupt is the program's to hear. To ignore it would go on to the program.
+fn leaveToProgram(_: u32) callconv(.winapi) i32 {
+    return 1;
+}
 
 /// Starts `program` behind the walls and in `job`. It is started suspended and put into the job
 /// before it runs: a job named in the call itself is passed over behind the walls.
@@ -160,7 +169,7 @@ fn start(program: [:0]const u16, line: [:0]u16, how: How, job: system.Handle, st
     if (!system.giveWalls(&storage, &how.walls)) failed(step);
 
     const startup: system.StartupEx = .of(how.streams, &storage);
-    const flags = system.flags.suspended | system.flags.unicode_environment | system.flags.extended_startup | system.flags.no_window;
+    const flags = system.flags.suspended | system.flags.unicode_environment | system.flags.extended_startup | @as(u32, if (how.console == .own) 0 else system.flags.no_window);
     var process: system.ProcessInformation = undefined;
     if (system.CreateProcessW(program, line, null, null, 1, flags, how.variables.ptr, how.cwd, &startup, &process) == 0) failed(step);
     // Until it is in the job nothing would end it with this process.

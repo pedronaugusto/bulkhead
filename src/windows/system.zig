@@ -152,6 +152,7 @@ pub extern "kernel32" fn GetOverlappedResult(file: Handle, overlapped: *Overlapp
 pub extern "kernel32" fn InitializeProcThreadAttributeList(list: ?*anyopaque, count: u32, flags: u32, size: *usize) callconv(.winapi) i32;
 pub extern "kernel32" fn UpdateProcThreadAttribute(list: *anyopaque, flags: u32, attribute: usize, value: *const anyopaque, size: usize, previous: ?*anyopaque, returned: ?*usize) callconv(.winapi) i32;
 pub extern "kernel32" fn DeleteProcThreadAttributeList(list: *anyopaque) callconv(.winapi) void;
+pub extern "kernel32" fn SetConsoleCtrlHandler(handler: ?*const fn (u32) callconv(.winapi) i32, add: i32) callconv(.winapi) i32;
 pub extern "kernel32" fn CreateProcessW(application: ?[*:0]const u16, line: [*:0]u16, process: ?*const SecurityAttributes, thread: ?*const SecurityAttributes, inherit: i32, flags: u32, environment: ?*const anyopaque, cwd: ?[*:0]const u16, startup: *const StartupEx, information: *ProcessInformation) callconv(.winapi) i32;
 pub extern "kernel32" fn ResumeThread(thread: Handle) callconv(.winapi) u32;
 pub extern "kernel32" fn SetPriorityClass(process: Handle, class: u32) callconv(.winapi) i32;

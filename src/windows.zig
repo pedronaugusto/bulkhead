@@ -11,7 +11,7 @@ const system = @import("windows/system.zig");
 
 pub const possible = true;
 pub const has_groups = false;
-pub const has_terminals = false;
+pub const has_terminals = true;
 
 /// Makes a folder that is this user's and the system's alone, with all that will be in it, whoever
 /// may change the one above it.
