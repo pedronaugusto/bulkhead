@@ -35,7 +35,7 @@ pub fn main(init: std.process.Init) u8 {
         // The number of the session's keyring.
         .keys => linux.syscall3(.keyctl, 0, @bitCast(@as(isize, -3)), 1),
         .vsock => linux.socket(linux.AF.VSOCK, linux.SOCK.STREAM, 0),
-        .signal => linux.kill(number(linux.pid_t, what) orelse return untried_status, @fromBackingInt(0)),
+        .signal => linux.kill(processOf(what) orelse return untried_status, @fromBackingInt(0)),
         .@"signal-all" => return signalAll(number(linux.pid_t, what) orelse return untried_status),
         .descriptor => made: {
             var byte: [1]u8 = undefined;

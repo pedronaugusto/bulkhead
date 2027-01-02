@@ -69,6 +69,7 @@ test {
     _ = @import("windows/command_line.zig");
     switch (builtin.target.os.tag) {
         .linux => {
+            _ = @import("place_test.zig");
             _ = @import("caller_test.zig");
             _ = @import("linux/breaker_test.zig");
             _ = @import("account_test.zig");
@@ -76,6 +77,7 @@ test {
             _ = @import("linux/taken_test.zig");
         },
         .macos => {
+            _ = @import("place_test.zig");
             _ = @import("caller_test.zig");
             _ = @import("account_test.zig");
             _ = @import("macos/breaker_test.zig");
@@ -83,6 +85,7 @@ test {
             _ = @import("macos/start_test.zig");
         },
         .windows => {
+            _ = @import("place_test.zig");
             _ = @import("windows/breaker_test.zig");
             _ = @import("windows/caller_test.zig");
             _ = @import("windows/helper_test.zig");

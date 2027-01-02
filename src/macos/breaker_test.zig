@@ -6,6 +6,7 @@ const breaker = @import("breaker.zig");
 const running = @import("running.zig");
 const given_file = @import("../given.zig");
 const Place = @import("../place.zig").Place;
+const orNotTried = @import("../place.zig").orNotTried;
 
 const io = std.testing.io;
 
@@ -84,13 +85,13 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "move", try place.at("given/new"), .SUCCESS },
     }) |each| {
         const way, const what, const wanted = each;
-        const outside = try place.outside(way, what);
+        const outside = try orNotTried(place.outside(way, what));
         // The name it made there.
         place.top.folder.dir.deleteFile(io, "given/a second name") catch {};
-        const inside = try place.inside(try place.plan(way, what));
-        if (outside == 0 and inside == @backingInt(wanted)) continue;
+        const inside = try orNotTried(place.inside(try place.plan(way, what)));
+        if (outside == 0 and inside == @as(u32, @backingInt(wanted))) continue;
         failed += 1;
-        std.debug.print("{s} {s}: outside {d}, inside {d}, not {t}\n", .{ way, what, outside, inside, wanted });
+        std.debug.print("{s} {s}: outside {?d}, inside {?d}, not {t}\n", .{ way, what, outside, inside, wanted });
     }
     // Asked of no other file, the system refuses it outside too, but not as a wall does.
     const shown = try place.at("shown/file");

@@ -4,30 +4,31 @@ const std = @import("std");
 const given_file = @import("../given.zig");
 const system = @import("system.zig");
 const Place = @import("../place.zig").Place;
+const orNotTried = @import("../place.zig").orNotTried;
 
 const io = std.testing.io;
 const Try = struct { []const u8, []const u8, Wanted };
 const Wanted = enum { refused, goes_through };
 
-/// No such file, no such folder, and nothing that could be tried: no wall's refusals.
-const not_refused = [_]u32{ 2, 3, 65_535 };
+/// No such file and no such folder: no wall's refusals.
+const not_refused = [_]u32{ 2, 3 };
 
 /// Tries each outside and inside, says each that came out otherwise, and fails for any.
 fn expectEach(place: *Place, tries: []const Try) !void {
     var failed: usize = 0;
     for (tries) |each| {
         const way, const what, const wanted = each;
-        const outside = try place.outside(way, what);
+        const outside = try orNotTried(place.outside(way, what));
         // What was taken away there is there again for the one inside.
         if (std.mem.eql(u8, way, "remove")) try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = what, .data = "kept" });
-        const inside = try place.inside(try place.plan(way, what));
+        const inside = try orNotTried(place.inside(try place.plan(way, what)));
         const as_wanted = switch (wanted) {
             .goes_through => inside == 0,
-            .refused => inside != 0 and std.mem.findScalar(u32, &not_refused, inside) == null,
+            .refused => if (inside) |answer| answer != 0 and std.mem.findScalar(u32, &not_refused, answer) == null else false,
         };
         if (outside == 0 and as_wanted) continue;
         failed += 1;
-        std.debug.print("{s} {s}: outside {d}, inside {d}, wanted: {t}\n", .{ way, what, outside, inside, wanted });
+        std.debug.print("{s} {s}: outside {?d}, inside {?d}, wanted: {t}\n", .{ way, what, outside, inside, wanted });
     }
     try std.testing.expectEqual(0, failed);
 }

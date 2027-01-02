@@ -6,6 +6,7 @@ const breaker = @import("breaker.zig");
 const given_file = @import("../given.zig");
 const root = @import("../root.zig");
 const Place = @import("../place.zig").Place;
+const orNotTried = @import("../place.zig").orNotTried;
 
 const io = std.testing.io;
 const expect = std.testing.expect;
@@ -110,11 +111,11 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "read", "/etc/hosts", .SUCCESS },
     }) |each| {
         const way, const what, const wanted = each;
-        const outside = try place.outside(way, what);
-        const inside = try place.inside(try place.plan(way, what));
-        if (outside == 0 and inside == @backingInt(wanted)) continue;
+        const outside = try orNotTried(place.outside(way, what));
+        const inside = try orNotTried(place.inside(try place.plan(way, what)));
+        if (outside == 0 and inside == @as(u32, @backingInt(wanted))) continue;
         failed += 1;
-        std.debug.print("{s} {s}: outside {d}, inside {d}, not {t}\n", .{ way, what, outside, inside, wanted });
+        std.debug.print("{s} {s}: outside {?d}, inside {?d}, not {t}\n", .{ way, what, outside, inside, wanted });
     }
     try std.testing.expectEqual(0, failed);
 }
@@ -203,11 +204,11 @@ test "without namespaces each way past the walls goes through outside, and is re
         .{ "read", "/dev/urandom", .SUCCESS },
     }) |each| {
         const way, const what, const wanted = each;
-        const outside = try place.outside(way, what);
-        const inside = try place.insideWithout(try place.plan(way, what));
-        if (outside == 0 and inside == @backingInt(wanted)) continue;
+        const outside = try orNotTried(place.outside(way, what));
+        const inside = try orNotTried(place.insideWithout(try place.plan(way, what)));
+        if (outside == 0 and inside == @as(u32, @backingInt(wanted))) continue;
         failed += 1;
-        std.debug.print("{s} {s}: outside {d}, inside {d}, not {t}\n", .{ way, what, outside, inside, wanted });
+        std.debug.print("{s} {s}: outside {?d}, inside {?d}, not {t}\n", .{ way, what, outside, inside, wanted });
     }
     try std.testing.expectEqual(0, failed);
 }
