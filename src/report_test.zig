@@ -57,12 +57,24 @@ test "accepting one gap accepts no other, nor a limit that is only sampled" {
     plan.limits = .{ .memory = .fromRaw(1 << 20), .processor_time = .fromSeconds(1) };
     for (std.enums.values(Gap)) |gap| for (std.enums.values(Gap)) |accepted| {
         var report = whole(plan);
-        report.answers.set(gap.promise(), .{ .partial = gap });
+        report.answers.set(gap.promise(), .{ .partial = .initOne(gap) });
         plan.accept = &.{.{ .partial = accepted }};
         try expectEqual(if (gap == accepted) null else gap.promise(), report.refused(plan));
         report.answers.set(gap.promise(), .sampled);
         try expectEqual(gap.promise(), report.refused(plan));
     };
+}
+
+test "where two gaps are left open, each has to be accepted" {
+    var plan = plain;
+    var report = whole(plan);
+    report.answers.set(.files, .{ .partial = .initMany(&.{ .mode_outside, .others_seen }) });
+    for ([_]Gap{ .mode_outside, .others_seen }) |gap| {
+        plan.accept = &.{.{ .partial = gap }};
+        try expectEqual(.files, report.refused(plan));
+    }
+    plan.accept = &.{ .{ .partial = .others_seen }, .{ .partial = .mode_outside } };
+    try expectEqual(null, report.refused(plan));
 }
 
 test "what is unavailable is held by no word of the caller's" {
@@ -75,17 +87,19 @@ test "what is unavailable is held by no word of the caller's" {
 
 test "a report reads as a line for each promise asked for" {
     var report = whole(plain);
-    report.answers.set(.files, .{ .partial = .mode_outside });
+    report.answers.set(.files, .{ .partial = .initMany(&.{ .mode_outside, .others_seen }) });
     report.failed = .of("the mount namespace", 13);
     report.group = .of("control group: the one of memory", 2);
-    var buffer: [512]u8 = undefined;
+    report.namespaces = .of("namespace: the mounts'", 1);
+    var buffer: [1024]u8 = undefined;
     const text = try std.mem.print(&buffer, "{f}", .{report});
     try std.testing.expectEqualStrings(
-        \\files: partial: the program sees that a file outside is there and can change its mode, but not read or write it
+        \\files: partial: the program sees that a file outside is there, how large it is and where a link leads, and can change its mode and its times, but not read or write it; and the program sees what else runs on the machine, each with its arguments, in which there may be a secret, its mounts and its control group, and the machine's connections, but can stop, end and read none of it
         \\network: enforced
         \\ending: enforced
         \\the system refused the mount namespace: 13
         \\the system refused control group: the one of memory: 2
+        \\the system refused namespace: the mounts': 1
         \\
     , text);
 }

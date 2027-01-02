@@ -42,9 +42,9 @@
           "work": "fb8731df4233459276d2837984dc4ba386fdac5d0dfb0fa9285dfde8a14092a0"
         },
         {
-          "name": "a Linux machine as it comes refuses",
+          "name": "a Linux machine as it comes",
           "os": "ubuntu-latest",
-          "work": "9e28d08b961e9c99f74a4cd7ca8efcc534822200c91689d0fe4784db3c5270d2"
+          "work": "8e904b0ea231b51a240eba009120641b417d5309914056a0799b8e13aadb97a5"
         }
       ]
     },
@@ -122,9 +122,9 @@
           "work": "51ecf308e4a4175d5a7d73e84967a9f5524dd801a506103e655158ea8acd7445"
         },
         {
-          "name": "a Linux machine as it comes refuses",
+          "name": "a Linux machine as it comes",
           "os": "ubuntu-latest",
-          "work": "9e28d08b961e9c99f74a4cd7ca8efcc534822200c91689d0fe4784db3c5270d2"
+          "work": "8e904b0ea231b51a240eba009120641b417d5309914056a0799b8e13aadb97a5"
         }
       ]
     },

@@ -332,6 +332,11 @@ pub fn filterCalls(program: []const Instruction) Result {
     return given(linux.seccomp(linux.SECCOMP.SET_MODE_FILTER, 0, &whole));
 }
 
+/// A socket of the internet's, which is tried only to be refused.
+pub fn internetSocket() Result {
+    return given(linux.socket(linux.AF.INET, linux.SOCK.DGRAM, 0));
+}
+
 /// A local socket, which is tried only to be refused.
 pub fn localSocket() Result {
     return given(linux.socket(linux.AF.UNIX, linux.SOCK.STREAM, 0));
@@ -401,9 +406,18 @@ pub fn newGroup(process: Process) Result {
     return given(linux.setpgid(process, process));
 }
 
-/// Has the system end this process as soon as its parent ends.
-pub fn endWithParent() Result {
-    return given(linux.prctl(@backingInt(linux.PR.SET_PDEATHSIG), @backingInt(linux.SIG.KILL), 0, 0, 0));
+/// Has the system send this process `signal` as soon as its parent ends.
+pub fn hearParentsEnd(signal: Signal) Result {
+    return given(linux.prctl(@backingInt(linux.PR.SET_PDEATHSIG), @backingInt(signal), 0, 0, 0));
+}
+
+/// Has what is started from here, and let go of by its own parent, be this process's child.
+pub fn takeOrphans() Result {
+    return given(linux.prctl(@backingInt(linux.PR.SET_CHILD_SUBREAPER), 1, 0, 0, 0));
+}
+
+pub fn parentProcess() Process {
+    return linux.getppid();
 }
 
 /// Whom a signal goes to.
@@ -428,6 +442,28 @@ pub fn send(signal: Signal, to: To) Result {
         },
         .all => -1,
     }, signal));
+}
+
+/// Whether this process may send `process` a signal, which none is sent for. `SRCH` where there is none.
+pub fn maySend(process: Process) Result {
+    return send(@fromBackingInt(0), .{ .one = process });
+}
+
+/// Gives `process` the turn it has at the processors, tried only to be refused for another's.
+pub fn setPriority(process: Process) Result {
+    const of_a_process = 0;
+    return given(linux.syscall3(.setpriority, of_a_process, @as(u32, @bitCast(process)), 0));
+}
+
+/// Waits until this process has no child left.
+pub fn outlast() void {
+    // Of another kind than the system's own too, as a program may start some.
+    const every_kind = 0x40000000;
+    var status: i32 = 0;
+    while (true) switch (given(linux.waitpid(-1, &status, every_kind)).code()) {
+        .SUCCESS, .INTR => {},
+        else => return,
+    };
 }
 
 pub const Ended = struct { process: Process, status: i32 };

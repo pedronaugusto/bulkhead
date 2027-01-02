@@ -35,8 +35,16 @@ pub const Order = struct {
     milliseconds: ?u64 = null,
     /// Null where none is asked for.
     limits: ?Limits = null,
-    /// On Linux, whether a control group holds the limits. Without one they are looked at.
-    grouped: bool = false,
+    by: By = .{},
+
+    /// What a start stands by on Linux. A machine may have less than all of it.
+    pub const By = struct {
+        /// Whether a control group holds the limits. Without one they are looked at.
+        group: bool = false,
+        /// Whether the program is in namespaces, with Landlock and seccomp behind them. Without
+        /// them those two are all there is.
+        namespaces: bool = true,
+    };
 
     pub const Link = struct { at: []const u8, to: []const u8 };
 

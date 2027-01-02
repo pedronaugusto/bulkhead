@@ -1,4 +1,4 @@
-//! Whether all beside the first process of a namespace has stopped. A stop is asked of all at once,
+//! Whether all inside, but the first process there, has stopped. A stop is asked of all at once,
 //! and each thread stops when it next comes back from the system: only then does nothing run. And
 //! which of them the program had stopped itself, for those stay so.
 const std = @import("std");
@@ -6,7 +6,7 @@ const Allocator = std.mem.Allocator;
 const assert = @import("aegis").assert;
 const system = @import("system.zig");
 
-/// Whether every thread the namespace has, but this process's, has stopped or ended. One held in the
+/// Whether every thread inside, but this process's, has stopped or ended. One held in the
 /// system may still write, however long it takes, and is waited for. But one held in the call that
 /// starts another counts as stopped: it may wait there until that one, stopped too, is a program.
 /// The call writes nothing, and starts none in a process that was told to stop.
@@ -14,7 +14,7 @@ pub fn isQuiet() bool {
     var processes = Numbers.open("/proc") catch return false;
     defer processes.close();
     while (processes.next() catch return false) |process| {
-        if (process == 1) continue;
+        if (!isInside(process)) continue;
         var buffer: [64]u8 = undefined;
         // One that is gone by now has ended. Of any other nothing is known.
         var threads = Numbers.open(path(&buffer, "/proc/{d}/task", .{process})) catch |err| switch (err) {
@@ -38,6 +38,14 @@ pub fn isQuiet() bool {
         }
     }
     return true;
+}
+
+/// Whether the process `number` of those `/proc` shows is the program or was started by it, asked by the
+/// first process inside. Those are all it can send a signal to but itself: in a namespace there are no
+/// others, and without one Landlock refuses it those. One that is gone is not.
+pub fn isInside(number: u32) bool {
+    const process = std.math.cast(system.Process, number) orelse return false;
+    return process > 0 and process != system.ownProcess() and system.maySend(process).passed();
 }
 
 /// The processes the program itself had stopped when all was told to stop. They are told nothing when
@@ -71,6 +79,7 @@ pub const Kept = struct {
         var processes = try Numbers.open("/proc");
         defer processes.close();
         while (try processes.next()) |process| {
+            if (!isInside(process)) continue;
             var buffer: [64]u8 = undefined;
             const state = stateOf(path(&buffer, "/proc/{d}/stat", .{process})) catch |err| if (err == error.Gone) continue else return err;
             if (state == 'T') try kept.stopped.append(arena, std.math.cast(system.Process, process) orelse return error.Refused);
@@ -82,7 +91,7 @@ pub const Kept = struct {
         defer processes.close();
         while (try processes.next()) |number| {
             const process = std.math.cast(system.Process, number) orelse return error.Refused;
-            if (process == 1 or std.mem.findScalar(system.Process, kept.stopped.items, process) != null) continue;
+            if (!isInside(number) or std.mem.findScalar(system.Process, kept.stopped.items, process) != null) continue;
             try kept.others.append(arena, process);
         }
     }

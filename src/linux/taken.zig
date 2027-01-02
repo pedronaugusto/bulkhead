@@ -1,5 +1,5 @@
 //! What all inside take, where no control group holds the limits: looked at many times a second by
-//! the first process of the namespace, which sees every other there and none outside. It waits for
+//! the first process inside, which can tell every other there from those outside. It waits for
 //! those that were let go of, so what they took is told of with its own children's.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -62,9 +62,10 @@ pub const Looks = struct {
         defer numbers.close();
         while (try numbers.next()) |number| {
             const process = std.math.cast(system.Process, number) orelse return error.Refused;
-            const stat = ofProcess(looks.file(number, "stat") catch |err| if (err == error.Gone) continue else return err) orelse return error.Refused;
             // This one's own is not the program's. Its children's is, of those it has waited for.
-            const is_own = process == 1;
+            const is_own = process == system.ownProcess();
+            if (!is_own and !quiet.isInside(number)) continue;
+            const stat = ofProcess(looks.file(number, "stat") catch |err| if (err == error.Gone) continue else return err) orelse return error.Refused;
             try looks.account.add(.{
                 .process = process,
                 .parent = stat.parent,
@@ -74,7 +75,7 @@ pub const Looks = struct {
             });
             if (is_own or stat.has_ended) continue;
             processes += stat.threads;
-            if (looks.limits.memory != null) memory +|= sumOf(looks.file(number, "status") catch |err| if (err == error.Gone) continue else return err, &.{ "RssAnon:", "RssShmem:", "VmSwap:" });
+            if (looks.limits.memory != null) memory +|= looks.held(number) catch |err| if (err == error.Gone) continue else return err;
         }
         const taken = try looks.account.close();
         if (looks.limits.memory) |most| if (memory > most and try looks.shared() > most) return .memory;
@@ -90,10 +91,23 @@ pub const Looks = struct {
         var numbers = try quiet.Numbers.open("/proc");
         defer numbers.close();
         while (try numbers.next()) |number| {
-            if (number == 1) continue;
-            memory +|= sumOf(looks.file(number, "smaps_rollup") catch |err| if (err == error.Gone) continue else return err, &.{ "Pss_Anon:", "Pss_Shmem:", "SwapPss:" });
+            if (!quiet.isInside(number)) continue;
+            const said = looks.file(number, "smaps_rollup") catch |err| switch (err) {
+                error.Gone => continue,
+                // One that lets nobody look into it is counted as if it shared nothing.
+                error.Refused => {
+                    memory +|= looks.held(number) catch |held_err| if (held_err == error.Gone) continue else return held_err;
+                    continue;
+                },
+            };
+            memory +|= sumOf(said, &.{ "Pss_Anon:", "Pss_Shmem:", "SwapPss:" });
         }
         return memory;
+    }
+
+    /// The memory a process has, what it shares with others counted whole.
+    fn held(looks: *Looks, process: u32) Error!u64 {
+        return sumOf(try looks.file(process, "status"), &.{ "RssAnon:", "RssShmem:", "VmSwap:" });
     }
 
     fn file(looks: *Looks, process: u32, comptime name: []const u8) Error![]const u8 {

@@ -60,11 +60,14 @@ pub fn dev(b: *std.Build, tools: type) void {
     const stand_in = b.addExecutable(.{ .name = "stand-in", .root_module = moduleOf(package, "src/stand_in.zig", with_imports) });
     tested.addImport("shakedown", b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown"));
     tested.addAnonymousImport("stand_in", .{ .root_source_file = stand_in.getEmittedBin() });
+    const options = b.addOptions();
+    options.addOption(Walls, "walls", b.option(Walls, "walls", "What is known of this machine: that it makes the walls, or on Linux the lesser ones without namespaces alone. Not known, a start it refuses is a test skipped") orelse .not_known);
     if (hasWalls(target)) {
         const helper = package.artifact(helper_name).getEmittedBin();
         // One that is killed in the middle of a start, and one that tries the ways past the walls.
         const calling = moduleOf(package, "src/caller.zig", with_imports);
         for ([_]*std.Build.Module{ tested, calling }) |each| each.addAnonymousImport("helper", .{ .root_source_file = helper });
+        calling.addOptions("tests_options", options);
         const caller = b.addExecutable(.{ .name = "caller", .root_module = calling });
         tested.addAnonymousImport("caller", .{ .root_source_file = caller.getEmittedBin() });
         const breaker = b.addExecutable(.{ .name = "breaker", .root_module = moduleOf(package, switch (target.result.os.tag) {
@@ -74,8 +77,6 @@ pub fn dev(b: *std.Build, tools: type) void {
         }, alone) });
         tested.addAnonymousImport("breaker", .{ .root_source_file = breaker.getEmittedBin() });
     }
-    const options = b.addOptions();
-    options.addOption(Walls, "walls", b.option(Walls, "walls", "What is known of this machine: that it makes the walls, or refuses them. Not known, a start it refuses is a test skipped") orelse .not_known);
     tested.addOptions("tests_options", options);
     const filters = b.option([]const []const u8, "test-filter", "Run only the tests whose whole name contains one of these") orelse &.{};
     const tests = b.addTest(.{ .name = name ++ "-tests", .root_module = tested, .filters = filters });
@@ -105,7 +106,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     });
 }
 
-const Walls = enum { made, refused, not_known };
+const Walls = enum { made, lesser, not_known };
 
 /// Has a hosted Linux machine make the walls and hold the limits, as one that a person set up does:
 /// user namespaces for every program, and a systemd of the user's own. A system that needs neither

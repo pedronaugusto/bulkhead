@@ -9,6 +9,6 @@
     "windows_arm": ["-Dwalls=made"]
   },
   "jobs": [
-    {"name": "a Linux machine as it comes refuses", "step": "unit", "args": ["-Dwalls=refused"], "setup": false}
+    {"name": "a Linux machine as it comes", "step": "unit", "args": ["-Dwalls=lesser"], "setup": false}
   ]
 }

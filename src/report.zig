@@ -15,6 +15,9 @@ pub const Report = struct {
     /// The step of the control group that was refused, where a limit is `group_refused`. Where
     /// systemd-run gave none its number is what that ended with, or 0 where it did not start.
     group: ?Step = null,
+    /// The step of the namespaces that was refused, where the walls stand without them and `files` is
+    /// held but for what that leaves open.
+    namespaces: ?Step = null,
     /// Whether it could not be shown that all that was started for the set-up has ended, after the
     /// step in `failed` or once the walls were proven. None of it is the caller's program.
     not_shown: bool = false,
@@ -57,9 +60,11 @@ pub const Report = struct {
                 .sampled => for (plan.accept) |accepted| {
                     if (accepted == .sampled and accepted.sampled == promise) break true;
                 } else false,
-                .partial => |gap| for (plan.accept) |accepted| {
-                    if (accepted == .partial and accepted.partial == gap) break true;
-                } else false,
+                .partial => |gaps| open: {
+                    var left = gaps;
+                    for (plan.accept) |accepted| if (accepted == .partial) left.remove(accepted.partial);
+                    break :open left.count() == 0;
+                },
             };
             if (!held) return promise;
         }
@@ -72,7 +77,7 @@ pub const Report = struct {
             const given = report.answers.get(promise) orelse continue;
             try writer.print("{t}: {f}\n", .{ promise, given });
         }
-        for ([_]?Step{ report.failed, report.group }) |refusal| if (refusal) |step| try writer.print("the system refused {s}: {d}\n", .{ step.name(), step.code });
+        for ([_]?Step{ report.failed, report.group, report.namespaces }) |refusal| if (refusal) |step| try writer.print("the system refused {s}: {d}\n", .{ step.name(), step.code });
         if (report.not_shown) try writer.writeAll("it was not shown that all started for the set-up has ended\n");
     }
 };

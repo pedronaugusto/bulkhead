@@ -13,10 +13,20 @@ name that the lesser answer will do.
 
 Each of these is refused by name, before anything is started. None is answered by a weaker wall.
 
-- **Linux without user namespaces.** Every promise is `namespaces_refused`.
+- **Linux without user namespaces, before 6.12.** Every promise is `namespaces_refused`.
 - **A share of the processors on Linux without a control group**: `group_refused`.
 - **A list of hosts.** `Network.hosts` is `unwritten` on every system. The network is closed or
   open, and on Windows closed alone.
+
+Where a Linux from 6.12 on lets no program make a user namespace, as Ubuntu does as it comes, `files`
+is `partial`, and nothing is started unless the plan accepts both gaps by name. By `mode_outside` the
+program sees that a file outside is there, and can change its mode and its times, but not read or
+write it. By `others_seen` it sees what else runs on the machine, with its arguments. It also finds
+less. Its `HOME` and `TMPDIR` are one folder made for it, and the machine's `/tmp` is closed to it. A
+closed network has not even this machine's own ports. The users' names are not there. Shared memory
+of System V's and message queues answer as on a system without them. No file can be watched for
+changes: `inotify` and `fanotify` answer `ENOSYS`, at which some tools, `tail -f` and `tsc --watch`
+among them, look again and again by themselves, and others have to be told to, or stop.
 
 On Windows a `.bat` or `.cmd` is not started as the program: `error.BatchFile`. The system would
 hand its line to `cmd.exe`, which reads `&`, `|` and `%` in an argument as its own. To have a line
@@ -125,7 +135,7 @@ that is killed in between leaves that process there. It has run nothing, and nev
 ## What the machine needs
 
 - **Linux**: user namespaces that a program of the user's may make, and Landlock (Linux 5.13;
-  5.19 to move files between folders).
+  5.19 to move files between folders). Without the first it takes Linux 6.12, and holds less.
   Ubuntu refuses the first until an administrator allows it: to one program, by an AppArmor
   profile with `userns` for an installed helper (`Options.helper`), or to every program, by
   `kernel.apparmor_restrict_unprivileged_userns=0`. The limits marked "with a control
@@ -160,9 +170,9 @@ another: some fill the machine, and some take the time.
 
 A test program tries each way past the walls twice: outside, where it has to get through, and
 inside, where it has to be refused. Where the machine makes no walls such a test is skipped and
-says so. `-Dwalls=made` turns that skip into a failure, and `-Dwalls=refused` holds that nothing is
-started. `-Dwalls=made` also runs the tests that send a signal to every process and those that reach
-the network: give it on a machine that is nobody's.
+says so. `-Dwalls=made` turns that skip into a failure, and `-Dwalls=lesser` is for a Linux that
+lets no namespace be made: each start is then one without. Both also run the tests that send a signal to every process and those that reach
+the network: give them on a machine that is nobody's.
 
 ## Licence
 

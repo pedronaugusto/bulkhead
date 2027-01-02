@@ -14,7 +14,7 @@ test "a machine has somewhere to put memory where its file names a place beside 
 test "a kernel without Landlock is named as what is missing, at either step that asks it" {
     for ([_][]const u8{ "Landlock's version", "Landlock" }) |step| {
         var report: report_file.Report = .{};
-        linux_caller.answer(.{ .argv = &.{"/bin/true"}, .cwd = "/" }, step, false, &report);
+        linux_caller.answer(.{ .argv = &.{"/bin/true"}, .cwd = "/" }, step, .{}, &report);
         try std.testing.expectEqual(.landlock_missing, report.answers.get(.files).?.unavailable);
     }
 }

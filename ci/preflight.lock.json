@@ -13,7 +13,7 @@
   "measured": {
     "options_seconds": {
       "walls=made": null,
-      "walls=refused": null,
+      "walls=lesser": null,
       "walls=not_known": null
     }
   }

@@ -3,9 +3,11 @@ const std = @import("std");
 const own = @import("aegis").own;
 const plan_file = @import("plan.zig");
 const report_file = @import("report.zig");
+const wire = @import("wire.zig");
 
 pub const possible = false;
 pub const has_groups = false;
+pub const can_do_without_namespaces = false;
 
 pub fn makeFolder(_: std.mem.Allocator, _: std.Io, _: []const u8) error{NoFolderOfItsOwn}!void {
     return error.NoFolderOfItsOwn;
@@ -35,4 +37,4 @@ pub fn isGroups(_: []const u8) bool {
     return false;
 }
 
-pub fn answer(_: plan_file.Plan, _: ?[]const u8, _: bool, _: *report_file.Report) void {}
+pub fn answer(_: plan_file.Plan, _: ?[]const u8, _: wire.Order.By, _: *report_file.Report) void {}

@@ -5,12 +5,14 @@ const own = @import("aegis").own;
 const plan_file = @import("plan.zig");
 const promise_file = @import("promise.zig");
 const report_file = @import("report.zig");
+const wire = @import("wire.zig");
 const policy = @import("windows/policy.zig");
 const steps = @import("windows/steps.zig");
 const system = @import("windows/system.zig");
 
 pub const possible = true;
 pub const has_groups = false;
+pub const can_do_without_namespaces = false;
 
 /// Makes a folder that is this user's and the system's alone, with all that will be in it, whoever
 /// may change the one above it.
@@ -69,10 +71,10 @@ pub fn isGroups(_: []const u8) bool {
 
 /// Puts the answer to each promise of `plan` in `report`. `refused` is the step of the trial that
 /// the system refused, null where all stood.
-pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, _: bool, report: *report_file.Report) void {
+pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, _: wire.Order.By, report: *report_file.Report) void {
     var asked = plan.asked().iterator();
     while (asked.next()) |promise| report.answers.set(promise, if (refused) |step| .{ .unavailable = cause(step) } else switch (promise) {
-        .files => .{ .partial = .given_to_every_package },
+        .files => .{ .partial = .initOne(.given_to_every_package) },
         .processor_time => .sampled,
         // The helper refuses it.
         .hosts => .{ .unavailable = .unwritten },

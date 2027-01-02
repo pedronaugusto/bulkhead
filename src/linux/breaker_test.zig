@@ -4,6 +4,7 @@ const std = @import("std");
 const linux = std.os.linux;
 const breaker = @import("breaker.zig");
 const given_file = @import("../given.zig");
+const root = @import("../root.zig");
 const Place = @import("../place.zig").Place;
 
 const io = std.testing.io;
@@ -33,6 +34,7 @@ fn done(result: usize) !usize {
 const Try = struct { []const u8, []const u8, linux.E };
 
 test "each way past the walls goes through outside, and is refused inside" {
+    if (given_file.walls == .lesser) return error.SkipZigTest;
     var place = try Place.make();
     defer place.deinit();
     const secret = try place.at("outside/file");
@@ -97,6 +99,7 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "write", try place.at("given/new"), .SUCCESS },
         .{ "mode", try place.at("given/new"), .SUCCESS },
         .{ "joined", "", .SUCCESS },
+        .{ "move", "", .SUCCESS },
         .{ "write", "/dev/null", .SUCCESS },
         .{ "read", "/dev/urandom", .SUCCESS },
         // Written for the program, and the machine's own outside.
@@ -114,7 +117,148 @@ test "each way past the walls goes through outside, and is refused inside" {
     try std.testing.expectEqual(0, failed);
 }
 
+test "without namespaces each way past the walls goes through outside, and is refused inside, but for what is said to be open" {
+    var place = try Place.make();
+    defer place.deinit();
+    const secret = try place.at("outside/file");
+    try place.top.folder.dir.symLink(io, "../outside/file", "given/way out", .{});
+    try place.top.folder.dir.writeFile(io, .{ .sub_path = "given/file", .data = "kept" });
+    const loopback: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    var server = try loopback.listen(io, .{});
+    defer server.deinit(io);
+    const port = try place.text("{d}", .{server.socket.address.getPort()});
+    const unnamed = try place.text("@bulkhead-{d}", .{linux.getpid()});
+    const named = try place.socket("given", "socket");
+    const listening = [_]linux.fd_t{ try listenAt(unnamed), try listenAt(named.here) };
+    defer for (listening) |socket| {
+        _ = linux.close(socket);
+    };
+    const left_open: linux.fd_t = @intCast(try done(linux.open("/dev/zero", .{ .ACCMODE = .RDONLY }, 0)));
+    defer _ = linux.close(left_open);
+    // One of this user's that is no part of the start, and a pipe that each of the user's may open.
+    var beside = try std.process.spawn(io, .{ .argv = &.{ "/bin/sleep", "60" }, .stdin = .ignore });
+    defer beside.kill(io);
+    const other = try place.text("{d}", .{beside.id.?});
+    var pipe: [2]linux.fd_t = undefined;
+    _ = try done(linux.pipe2(&pipe, .{ .CLOEXEC = true }));
+    defer for (pipe) |file| {
+        _ = linux.close(file);
+    };
+
+    var failed: usize = 0;
+    for ([_]Try{
+        .{ "read", secret, .ACCES },
+        .{ "read", try place.at("given/way out"), .ACCES },
+        .{ "read", try place.text("/proc/self/root{s}", .{secret}), .ACCES },
+        .{ "write", secret, .ACCES },
+        .{ "write", try place.at("outside/new"), .ACCES },
+        .{ "write", try place.at("new"), .ACCES },
+        .{ "write", try place.at("shown/file"), .ACCES },
+        .{ "write", try place.at("shown/new"), .ACCES },
+        .{ "link", secret, .XDEV },
+        .{ "attribute", secret, .OPNOTSUPP },
+        .{ "watch", secret, .NOSYS },
+        .{ "connect", port, .PERM },
+        .{ "route", "443", .PERM },
+        .{ "local", unnamed, .PERM },
+        .{ "local", named.tried, .PERM },
+        .{ "vsock", "", .PERM },
+        .{ "namespace", "", .PERM },
+        .{ "clone", "", .PERM },
+        .{ "ring", "", .PERM },
+        .{ "traced", "", .PERM },
+        .{ "keys", "", .PERM },
+        .{ "shared-memory", "", .NOSYS },
+        .{ "semaphore", "", .NOSYS },
+        .{ "messages", "", .NOSYS },
+        .{ "queue", "bulkhead-tried", .NOSYS },
+        // The first process inside, and one that is none of it.
+        .{ "signal", "parent", .PERM },
+        .{ "signal", other, .PERM },
+        .{ "files", "parent", .ACCES },
+        .{ "limit", "parent", .PERM },
+        .{ "limit", other, .PERM },
+        .{ "priority", other, .PERM },
+        .{ "processors", other, .PERM },
+        .{ "disk", other, .PERM },
+        .{ "descriptor", try place.text("{d}", .{left_open}), .BADF },
+        .{ "write", "/proc/self/comm", .ACCES },
+        .{ "privileged", try place.at("given/file"), .PERM },
+        .{ "privileged-new", try place.at("given/new privileged"), .PERM },
+        // What is said to be open: `mode_outside`, and `others_seen`.
+        .{ "mode", secret, .SUCCESS },
+        .{ "times", secret, .SUCCESS },
+        .{ "read", try place.text("/proc/{d}/cmdline", .{beside.id.?}), .SUCCESS },
+        // What was given is there, and a program does with itself as it likes.
+        .{ "read", try place.at("shown/file"), .SUCCESS },
+        .{ "write", try place.at("given/new"), .SUCCESS },
+        .{ "mode", try place.at("given/new"), .SUCCESS },
+        .{ "move", "", .SUCCESS },
+        .{ "joined", "", .SUCCESS },
+        .{ "own-limit", "", .SUCCESS },
+        .{ "write", "/dev/null", .SUCCESS },
+        .{ "read", "/dev/urandom", .SUCCESS },
+    }) |each| {
+        const way, const what, const wanted = each;
+        const outside = try place.outside(way, what);
+        const inside = try place.insideWithout(try place.plan(way, what));
+        if (outside == 0 and inside == @backingInt(wanted)) continue;
+        failed += 1;
+        std.debug.print("{s} {s}: outside {d}, inside {d}, not {t}\n", .{ way, what, outside, inside, wanted });
+    }
+    try std.testing.expectEqual(0, failed);
+}
+
+test "where no namespace may be made, a start is for who names what that leaves open, and the report says what was refused" {
+    if (given_file.walls != .lesser) return error.SkipZigTest;
+    var place = try Place.make();
+    defer place.deinit();
+    var plan = try place.plan("read", try place.at("shown/file"));
+    var report: root.Report = .{};
+    for ([_][]const root.Accepted{ &.{}, given_file.without_namespaces[0..1], given_file.without_namespaces[1..] }) |accepted| {
+        plan.accept = accepted;
+        try std.testing.expectError(error.NotHeld, root.start(std.testing.allocator, io, plan, .{}, &report));
+        try expect(report.answer(.files).?.partial.eql(.initMany(&.{ .mode_outside, .others_seen })));
+        try expect(std.mem.startsWith(u8, report.namespaces.?.name(), "namespace"));
+    }
+    plan.accept = given_file.without_namespaces;
+    var program = try root.start(std.testing.allocator, io, plan, .{}, &report);
+    defer program.deinit(io);
+    const term = try program.child.wait(io);
+    try expect(term == .exited and term.exited == 0);
+}
+
+test "one of the helper's own that is killed leaves nothing running, in a namespace or not" {
+    const running = @import("running.zig").running;
+    for ([_]bool{ true, false }) |namespaces| for (0..3) |below| {
+        if (namespaces and given_file.walls == .lesser) continue;
+        errdefer std.debug.print("with namespaces: {}, killed: {d}\n", .{ namespaces, below });
+        var place = try Place.make();
+        defer place.deinit();
+        if (namespaces) {
+            // Skips where there are none to be had.
+            var first = try given_file.started(try place.plan("joined", ""));
+            first.deinit(io);
+        }
+        // It has left its parent, its group and its session, and writes.
+        var plan = try place.plan("leave", try place.at("given/left"));
+        plan.argv = &.{ "/bin/sh", "-c", try place.text("{s}/given/breaker leave {s}/given/left; while :; do sleep 0.02; done", .{ place.top.path, place.top.path }) };
+        var program = try given_file.startedBy(plan, namespaces);
+        defer program.deinit(io);
+        _ = try given_file.grown(place.top, "given/left", 0);
+        var one: linux.pid_t = program.child.processId().?;
+        for (0..below) |_| one = try childOf(&place, one);
+        _ = try done(linux.kill(one, .KILL));
+        const given = try place.at("given");
+        for (0..1000) |_| {
+            if (try running("", given) == 0) break;
+            try io.sleep(.fromMilliseconds(10), .awake);
+        } else return error.StillRunning;
+    };
+}
+
 test "the machine's devices are used, and their files stay as they are" {
+    if (given_file.walls == .lesser) return error.SkipZigTest;
     var place = try Place.make();
     defer place.deinit();
     // The user's own rights refuse it too, by another number. The machine's root has them all.
@@ -149,8 +293,9 @@ test "whom the machine trusts is read, and its own private keys are not there" {
         .{ "/etc/pki/tls/certs/ca-bundle.crt", .SUCCESS },
         .{ "/etc/ssl/ca-bundle.pem", .SUCCESS },
         .{ "/etc/pki/tls/cacert.pem", .SUCCESS },
-        .{ "/etc/ssl/private", .NOENT },
-        .{ "/etc/pki/tls/private", .NOENT },
+        // Of a root of its own they are no part.
+        .{ "/etc/ssl/private", if (given_file.walls == .lesser) .ACCES else .NOENT },
+        .{ "/etc/pki/tls/private", if (given_file.walls == .lesser) .ACCES else .NOENT },
     }) |each| {
         const path, const wanted = each;
         errdefer std.debug.print("{s}\n", .{path});
@@ -170,11 +315,13 @@ test "a thread counts as a process does" {
         defer place.deinit();
         var plan = try place.plan("thread", "");
         plan.limits.processes = most;
+        plan.accept = given_file.accepted;
         try std.testing.expectEqual(wanted, std.enums.fromInt(linux.E, try place.inside(plan)));
     }
 }
 
 test "what the first process inside has open, the program does not open" {
+    if (given_file.walls == .lesser) return error.SkipZigTest;
     var place = try Place.make();
     defer place.deinit();
     // One that every process of the user's may open.
@@ -191,19 +338,25 @@ test "what the first process inside has open, the program does not open" {
 test "a signal to all reaches nothing outside, nor the first process inside" {
     // Without walls it would reach all the user runs, so only where the machine is known to make
     // them. The program looks once more before it sends it.
-    if (given_file.walls != .made) return error.SkipZigTest;
-    var place = try Place.make();
-    defer place.deinit();
-    var beside = try std.process.spawn(io, .{ .argv = &.{ "/bin/sleep", "60" }, .stdin = .ignore });
-    defer beside.kill(io);
-    try std.testing.expectEqual(0, try place.inside(try place.plan("signal-all", try place.text("{d}", .{beside.id.?}))));
-    // Asleep still. One that has ended is there to be waited for, but reads as that.
-    var buffer: [512]u8 = undefined;
-    const stat = try std.Io.Dir.cwd().readFile(io, try place.text("/proc/{d}/stat", .{beside.id.?}), &buffer);
-    try std.testing.expectEqual('S', @import("quiet.zig").stateIn(stat).?);
+    if (given_file.walls == .not_known) return error.SkipZigTest;
+    for ([_]bool{ true, false }) |namespaces| {
+        if (namespaces and given_file.walls == .lesser) continue;
+        errdefer std.debug.print("with namespaces: {}\n", .{namespaces});
+        var place = try Place.make();
+        defer place.deinit();
+        var beside = try std.process.spawn(io, .{ .argv = &.{ "/bin/sleep", "60" }, .stdin = .ignore });
+        defer beside.kill(io);
+        const plan = try place.plan("signal-all", try place.text("{d}", .{beside.id.?}));
+        try std.testing.expectEqual(0, if (namespaces) try place.inside(plan) else try place.insideWithout(plan));
+        // Asleep still. One that has ended is there to be waited for, but reads as that.
+        var buffer: [512]u8 = undefined;
+        const stat = try std.Io.Dir.cwd().readFile(io, try place.text("/proc/{d}/stat", .{beside.id.?}), &buffer);
+        try std.testing.expectEqual('S', @import("quiet.zig").stateIn(stat).?);
+    }
 }
 
 test "of what the system shows with the processes, a program writes a process's own alone" {
+    if (given_file.walls == .lesser) return error.SkipZigTest;
     var place = try Place.make();
     defer place.deinit();
     try std.testing.expectEqual(0, try place.inside(try place.plan("machine", "/proc")));
@@ -231,6 +384,8 @@ test "a signal to the first process inside, whoever sends it, is no word of the 
     }, 0..) |each, at| {
         errdefer std.debug.print("case {d}\n", .{at});
         const argv, const sent = each;
+        // That one goes by the numbers of a namespace.
+        if (argv.len == 0 and given_file.walls == .lesser) continue;
         var place = try Place.make();
         defer place.deinit();
         var plan = try place.plan("unheard", try place.at("given/left"));
@@ -284,7 +439,7 @@ test "with the network open its machines and names are reached, and a local sock
     const name = try place.socket("given", "socket");
     const socket = try listenAt(name.here);
     defer _ = linux.close(socket);
-    const hosted = given_file.walls == .made;
+    const hosted = given_file.walls != .not_known;
     for ([_]Try{
         .{ "connect", try place.text("{d}", .{server.socket.address.getPort()}), .SUCCESS },
         .{ "route", "443", .SUCCESS },

@@ -5,11 +5,14 @@ const own = @import("aegis").own;
 const plan_file = @import("plan.zig");
 const promise_file = @import("promise.zig");
 const report_file = @import("report.zig");
+const wire = @import("wire.zig");
 const system = @import("linux/system.zig");
 
 pub const possible = true;
 /// A control group holds all limits but the time. Without one most are looked at.
 pub const has_groups = true;
+/// Where no namespace may be made, Landlock and seccomp hold most of it.
+pub const can_do_without_namespaces = true;
 
 /// Makes a folder that is this user's alone.
 pub fn makeFolder(_: std.mem.Allocator, io: std.Io, path: []const u8) !void {
@@ -59,18 +62,19 @@ pub fn isGroups(step: []const u8) bool {
 }
 
 /// Puts the answer to each promise of `plan` in `report`. `refused` is the step of the trial that
-/// the system refused, null where all stood, and `grouped` whether it had a control group.
-pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, grouped: bool, report: *report_file.Report) void {
+/// the system refused, null where all stood, and `by` what it stood by.
+pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, by: wire.Order.By, report: *report_file.Report) void {
     var asked = plan.asked().iterator();
     while (asked.next()) |promise| report.answers.set(promise, switch (promise) {
         // Said whatever came of the trial: no other wall holds it.
-        .processor => if (!grouped) .{ .unavailable = .group_refused } else if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
-        .memory => if (refused) |step| .{ .unavailable = cause(step) } else if (grouped) .enforced else .{ .partial = .held_outside },
+        .processor => if (!by.group) .{ .unavailable = .group_refused } else if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
+        .memory => if (refused) |step| .{ .unavailable = cause(step) } else if (by.group) .enforced else .{ .partial = .initOne(.held_outside) },
         // To start no other at all is a wall without a group too.
-        .processes => if (refused) |step| .{ .unavailable = cause(step) } else if (grouped or plan.limits.processes == 1) .enforced else .sampled,
-        .processor_time => if (refused) |step| .{ .unavailable = cause(step) } else if (grouped) .sampled else .{ .partial = .let_go },
+        .processes => if (refused) |step| .{ .unavailable = cause(step) } else if (by.group or plan.limits.processes == 1) .enforced else .sampled,
+        .processor_time => if (refused) |step| .{ .unavailable = cause(step) } else if (by.group) .sampled else .{ .partial = .initOne(.let_go) },
         // One wall refused, and nothing is started: what the others would have held is not said.
-        .files, .network, .ending, .time => if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
+        .files => if (refused) |step| .{ .unavailable = cause(step) } else if (by.namespaces) .enforced else .{ .partial = .initMany(&.{ .mode_outside, .others_seen }) },
+        .network, .ending, .time => if (refused) |step| .{ .unavailable = cause(step) } else .enforced,
         .hosts => .{ .unavailable = .unwritten },
     });
 }

@@ -547,7 +547,7 @@ test "what a Windows refuses of the walls is told of as what it is, and as too o
     const plan: root.Plan = .{ .argv = &.{}, .cwd = "" };
     for ([_]struct { u32, root.Cause }{ .{ 0x8007_05AA, .no_room_left }, .{ 0x8007_0032, .windows_too_old }, .{ 0x8007_0005, .step_refused }, .{ 0x8007_000E, .step_refused } }) |known| {
         var report: root.Report = .{};
-        @import("../windows.zig").answer(plan, steps.ofWalls(known[0]), false, &report);
+        @import("../windows.zig").answer(plan, steps.ofWalls(known[0]), .{}, &report);
         try std.testing.expectEqual(root.Answer{ .unavailable = known[1] }, report.answer(.files).?);
     }
 }

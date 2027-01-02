@@ -2,6 +2,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const root = @import("root.zig");
+const start_file = @import("start.zig");
 
 const io = std.testing.io;
 const gpa = std.testing.allocator;
@@ -24,13 +25,21 @@ pub const Given = struct {
 };
 
 /// What whoever runs the tests says of the machine, by `-Dwalls`: that it makes them, so a start
-/// refused is a failure, or that it refuses them, so a start that goes through is one. Without it
-/// a start refused is a test skipped.
+/// refused is a failure, or that it is a Linux that lets no namespace be made, so each start is one
+/// without. Without it a start refused is a test skipped.
 pub const walls = @import("tests_options").walls;
 
-/// What a plan of the tests accepts, so that it can start at all: this system holds `files` but for
-/// one gap.
-pub const accepted: []const root.Accepted = if (builtin.target.os.tag == .windows) &.{.{ .partial = .given_to_every_package }} else &.{};
+/// What a plan of the tests accepts, so that it can start at all: this system, or this machine, holds
+/// `files` but for so much.
+pub const accepted: []const root.Accepted = if (builtin.target.os.tag == .windows)
+    &.{.{ .partial = .given_to_every_package }}
+else if (walls == .lesser)
+    without_namespaces ++ &[_]root.Accepted{ .{ .partial = .held_outside }, .{ .partial = .let_go }, .{ .sampled = .processes } }
+else
+    &.{};
+
+/// What a start without namespaces leaves open.
+pub const without_namespaces: []const root.Accepted = &.{ .{ .partial = .mode_outside }, .{ .partial = .others_seen } };
 
 /// As `accepted`, for a limit on the processor time.
 pub const accepted_time: []const root.Accepted = accepted ++ switch (builtin.target.os.tag) {
@@ -46,17 +55,33 @@ pub fn started(plan: root.Plan) !root.Started {
 /// As `started`, with options.
 pub fn startedWith(plan: root.Plan, options: root.Options) !root.Started {
     var report: root.Report = .{};
-    var program = root.start(gpa, io, plan, options, &report) catch |err| {
+    var accepting: [16]root.Accepted = undefined;
+    @memcpy(accepting[0..accepted.len], accepted);
+    @memcpy(accepting[accepted.len..][0..plan.accept.len], plan.accept);
+    var asked = plan;
+    asked.accept = accepting[0 .. accepted.len + plan.accept.len];
+    return root.start(gpa, io, asked, options, &report) catch |err| {
         // Also where the test is skipped, so that it says for what.
         std.debug.print("{t}\n{f}", .{ err, report });
-        if (err != error.NotHeld or walls == .made) return err;
+        // As it comes, such a machine may have no control group to give either.
+        const is_known = walls == .made or (walls == .lesser and report.group == null);
+        if (err != error.NotHeld or is_known) return err;
         return error.SkipZigTest;
     };
-    if (walls == .refused) {
-        program.deinit(io);
-        return error.StartedAllTheSame;
-    }
-    return program;
+}
+
+/// The program of `plan` started on Linux with its limits looked at, and without namespaces where
+/// `namespaces` is false, whatever else this machine has.
+pub fn startedBy(plan: root.Plan, namespaces: bool) !root.Started {
+    var report: root.Report = .{};
+    var launched = try start_file.launch(gpa, io, plan, .{}, .program, .{ .namespaces = namespaces });
+    return start_file.begun(&launched, io, &report) catch |err| {
+        std.debug.print("{t}\n{f}", .{ err, report });
+        start_file.drop(&launched, io, &report);
+        // An older kernel has not what stands for them.
+        if (!namespaces and walls == .not_known and err == error.SetupFailed and std.mem.startsWith(u8, report.failed.?.name(), "Landlock")) return error.SkipZigTest;
+        return err;
+    };
 }
 
 /// Waits until the file `name` in `given` is larger than `size`, and gives how large it is then.

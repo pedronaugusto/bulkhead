@@ -5,9 +5,11 @@ const own = @import("aegis").own;
 const plan_file = @import("plan.zig");
 const promise_file = @import("promise.zig");
 const report_file = @import("report.zig");
+const wire = @import("wire.zig");
 
 pub const possible = true;
 pub const has_groups = false;
+pub const can_do_without_namespaces = false;
 
 /// Makes a folder that is this user's alone.
 pub fn makeFolder(_: std.mem.Allocator, io: std.Io, path: []const u8) !void {
@@ -47,7 +49,7 @@ pub fn isGroups(_: []const u8) bool {
 
 /// Puts the answer to each promise of `plan` in `report`. `refused` is the step of the trial that
 /// the system refused, null where all stood.
-pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, _: bool, report: *report_file.Report) void {
+pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, _: wire.Order.By, report: *report_file.Report) void {
     var asked = plan.asked().iterator();
     while (asked.next()) |promise| report.answers.set(promise, switch (promise) {
         // Said whatever came of the trial: no other machine with this system would hold them.
@@ -55,7 +57,7 @@ pub fn answer(plan: plan_file.Plan, refused: ?[]const u8, _: bool, report: *repo
         .hosts => .{ .unavailable = .unwritten },
         else => if (refused) |step| .{ .unavailable = cause(step) } else switch (promise) {
             .memory => .sampled,
-            .processor_time => .{ .partial = .let_go },
+            .processor_time => .{ .partial = .initOne(.let_go) },
             // To start no other at all is a wall. To start so many is counted.
             .processes => if (plan.limits.processes == 1) .enforced else .sampled,
             else => .enforced,

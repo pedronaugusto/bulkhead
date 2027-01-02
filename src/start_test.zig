@@ -205,8 +205,8 @@ test "the processor time of all together ends a program, and sleep takes none of
 }
 
 test "no more processes than the limit run at once, the program among them" {
-    // Elsewhere they are counted, and all is ended for one too many.
-    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    // Without a control group they are counted, and all is ended for one too many.
+    if (builtin.target.os.tag != .linux or given_file.walls == .lesser) return error.SkipZigTest;
     var given = try Given.make();
     defer given.deinit();
     var argv: [3][]const u8 = undefined;

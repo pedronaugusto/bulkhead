@@ -53,7 +53,7 @@ Each promise the plan asks for gets one answer:
 |---|---|
 | `enforced` | the system refuses what goes past it |
 | `sampled` | looked at in steps, and all is ended once it is over |
-| `partial` | held but for one gap, which has a name |
+| `partial` | held but for a gap, or two, each with a name |
 | `unavailable` | not to be had here, with the cause and what would change it |
 
 Nothing is started unless each is `enforced`, or the plan accepts the lesser answer for that promise
@@ -110,6 +110,38 @@ beside it says only that there may be something to read, as the program can send
   is a wall. Nothing but a group holds a share of the processors.
 
 All rights in the namespace are dropped, and none can be gained, before the program begins.
+
+### Without namespaces
+
+Where the system refuses a step of this, the trial goes on without namespaces, from Landlock's sixth
+version on. If those walls stand, `files` is answered `partial`, as they hold less, and the plan
+decides. If they do not, the report says what was refused first.
+
+The helper is the same four processes. The middle one and the first inside each close themselves
+into a Landlock ruleset that holds one thing: a signal goes no further than what was started from
+there. So a signal to all reaches the program and all it started, in one step of the system's, and
+nothing else. That is how all is ended, and paused. Each first tries a signal to its own parent, and
+goes on only where that is refused. What is let go of comes to the first inside, as in a namespace.
+The program is in a ruleset of its own within those, so it reaches neither by a signal, by ptrace, nor
+by their memory. Were the first inside killed from outside, the middle one ends the rest in its
+place, and the other way round.
+
+- **Landlock** holds the folders where they are. The machine's own `/etc/passwd` and the like are not
+  given. `/proc` is read and not written, as it is the machine's.
+- **seccomp** refuses more than it does with namespaces. A closed network is no socket at all.
+  What changes another process by its number, its limits, priority, processors and turn at the disk, is
+  let through for the caller's own 0 alone, so a program that pins its threads by their number is
+  refused too. System V's memory, semaphores and messages, and message queues, go by names of the whole
+  machine's. A mark is set on a file by its path, which Landlock does not look at. To watch a folder
+  tells what is made in it, given or not. All of these are answered as a system without them would:
+  of the tools that can also look by themselves, some go over to it at any error, some at that
+  one alone, and some at a limit's alone, which would tell the user of a limit that is not the cause.
+  So is a call newer than this package knows, as it may be another way to a file.
+
+Two things stay open, each a gap with a name. A file's mode and times are changed by its path: the
+path lies in memory, where no filter reads, and Git, tar and compilers need the call. And `/proc` shows
+all processes, which programs need to see for themselves: a rule for their own alone cannot be
+written, as it would have to name folders that are made later.
 
 ## macOS
 
@@ -243,10 +275,8 @@ Who will not wait cancels `finish`. All has been told to end by then.
 
 ## What is left out
 
-- **Linux without namespaces**, and **on Linux without a control group a share of the processors**. Each
-  is refused by name in this version. With Landlock and seccomp alone a program still sees that a file
-  outside is there and can change its mode, so that would have to be an answer of its own and not
-  `enforced`.
+- **On Linux without a control group a share of the processors**, and **Linux without namespaces before
+  6.12**, whose Landlock stops no signal. Each is refused by name.
 - **A list of hosts.** It takes a door in the network's wall, and a gate outside that looks names up
   itself. It is refused as `unwritten`.
 - **A folder to deny inside one to write.** Renames and links get round it. Name the folders one by

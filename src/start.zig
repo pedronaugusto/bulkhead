@@ -13,6 +13,7 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Plan = plan_file.Plan;
 const Report = report_file.Report;
+const By = wire.Order.By;
 
 /// Apart from the rest for the tests.
 pub const system = switch (builtin.target.os.tag) {
@@ -66,7 +67,7 @@ pub const StartError = error{
 /// caller's is started.
 pub fn check(gpa: Allocator, io: Io, plan: Plan, options: Options) StartError!Report {
     var report: Report = .{};
-    try trial(gpa, io, plan, options, &report);
+    _ = try trial(gpa, io, plan, options, &report);
     return report;
 }
 
@@ -79,10 +80,10 @@ pub fn check(gpa: Allocator, io: Io, plan: Plan, options: Options) StartError!Re
 /// the report says `no_room_left`.
 pub fn start(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) StartError!Started {
     report.* = .{};
-    try trial(gpa, io, plan, options, report);
+    const by = try trial(gpa, io, plan, options, report);
     if (report.refused(plan) != null) return error.NotHeld;
 
-    var started = try launch(gpa, io, plan, options, .program, if (needsGroup(plan.limits) and report.group == null) .group else .looks);
+    var started = try launch(gpa, io, plan, options, .program, by);
     errdefer drop(&started, io, report);
     return begun(&started, io, report);
 }
@@ -118,17 +119,43 @@ pub fn drop(started: *Started, io: Io, report: *Report) void {
     started.release(io);
 }
 
-fn trial(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) StartError!void {
+/// What this machine holds of `plan`, in `report`, and what it is held by.
+fn trial(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) StartError!By {
     try plan.check();
     if (!system.possible) {
         var asked = plan.asked().iterator();
         while (asked.next()) |promise| report.answers.set(promise, .{ .unavailable = .system_unknown });
-        return;
+        return .{};
     }
+    const by = try tryWith(gpa, io, plan, options, true, report);
+    const refused = report.failed orelse return by;
+    if (!system.can_do_without_namespaces) return by;
+    // The system refused the walls a step. By fewer means they may stand all the same, and hold less.
+    var lesser: Report = .{};
+    const fewer = tryWith(gpa, io, plan, options, false, &lesser) catch |err| {
+        // They stand, and the program is not there inside.
+        if (err == error.ProgramNotFound) report.* = lesser;
+        return err;
+    };
+    const not_shown = report.not_shown or lesser.not_shown;
+    defer report.not_shown = not_shown;
+    // Where neither stands, the first is what this machine lacks.
+    if (lesser.failed != null) return by;
+    report.* = lesser;
+    report.namespaces = refused;
+    return fewer;
+}
+
+/// A trial with `namespaces` or without, and with a control group where one is to hold the limits
+/// and is to be had.
+fn tryWith(gpa: Allocator, io: Io, plan: Plan, options: Options, namespaces: bool, report: *Report) StartError!By {
     // Without a control group to be had, the walls may stand all the same, and the limits be looked
     // at.
-    if (needsGroup(plan.limits)) if (try tryOnce(gpa, io, plan, options, .group, report)) return;
-    if (!try tryOnce(gpa, io, plan, options, .looks, report)) return error.HelperFailed;
+    for ([_]bool{ needsGroup(plan.limits), false }) |group| {
+        const by: By = .{ .group = group, .namespaces = namespaces };
+        if (try tryOnce(gpa, io, plan, options, by, report)) return by;
+    }
+    return error.HelperFailed;
 }
 
 /// Whether there is a limit beside the time.
@@ -141,23 +168,18 @@ fn needsGroup(limits: plan_file.Limits) bool {
     return system.has_groups and isLimited(limits);
 }
 
-/// What holds the limits beside the time: a control group, or the helper by looking at them and by
-/// what else the system has.
-pub const Holder = enum { group, looks };
-
 /// One trial of `plan`, its answers in `report`. False where the control group was not to be had.
-fn tryOnce(gpa: Allocator, io: Io, plan: Plan, options: Options, holder: Holder, report: *Report) StartError!bool {
-    const grouped = holder == .group;
+fn tryOnce(gpa: Allocator, io: Io, plan: Plan, options: Options, by: By, report: *Report) StartError!bool {
     // What asks for the group may not be there, or may end with no word.
     const asking = "control group: systemd-run, which asks for it";
-    var tried = launch(gpa, io, plan, options, .trial, holder) catch |err| {
-        if (err != error.HelperFailed or !grouped) return err;
+    var tried = launch(gpa, io, plan, options, .trial, by) catch |err| {
+        if (err != error.HelperFailed or !by.group) return err;
         report.group = .of(asking, 0);
         return false;
     };
     defer drop(&tried, io, report);
     const word = tried.hear(io) catch |err| {
-        if (err != error.HelperFailed or !grouped) return err;
+        if (err != error.HelperFailed or !by.group) return err;
         tried.close(io);
         const code: u32 = if (tried.child.wait(io)) |term| (if (term == .exited) term.exited else 0) else |failure| switch (failure) {
             error.Canceled => |e| return e,
@@ -167,7 +189,7 @@ fn tryOnce(gpa: Allocator, io: Io, plan: Plan, options: Options, holder: Holder,
         return false;
     };
     switch (word) {
-        .standing => system.answer(plan, null, grouped, report),
+        .standing => system.answer(plan, null, by, report),
         .refused => |refusal| {
             if (system.isGroups(refusal.step)) {
                 report.group = .of(refusal.step, refusal.code);
@@ -179,7 +201,7 @@ fn tryOnce(gpa: Allocator, io: Io, plan: Plan, options: Options, holder: Holder,
             try tried.hearOut(io);
             report.not_shown = tried.not_shown;
             // The program is looked for once the walls stand.
-            system.answer(plan, if (missing) null else report.failed.?.name(), grouped, report);
+            system.answer(plan, if (missing) null else report.failed.?.name(), by, report);
             if (missing) return error.ProgramNotFound;
         },
         .over, .not_shown, .paused, .unpaused, .pause_not_shown, .unpause_not_shown => return error.HelperFailed,
@@ -436,7 +458,7 @@ pub const Started = struct {
 };
 
 /// The helper with its order, all it needs made beside it. Apart from `start` for the tests.
-pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum { trial, program }, holder: Holder) StartError!Started {
+pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum { trial, program }, by: By) StartError!Started {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -451,7 +473,6 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
         removeAfter(io, base);
         gpa.free(base);
     }
-    const grouped = holder == .group;
     var links: std.ArrayList(wire.Order.Link) = .empty;
     for (plan.folders, resolved.folders) |called, folder|
         if (!std.mem.eql(u8, called.path, folder.path)) try links.append(arena, .{ .at = called.path, .to = folder.path });
@@ -477,7 +498,7 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
             .processor_microseconds = if (resolved.limits.processor_time) |time| countOf(.microsecond, time) else null,
             .processes = resolved.limits.processes,
         } else null,
-        .grouped = grouped,
+        .by = by,
     };
     const message = try wire.encode(arena, order);
 
@@ -495,11 +516,11 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
     var theirs = channel.child;
     // The helper has none of this process's variables either.
     var environ: std.process.Environ.Map = .init(arena);
-    try system.variables(arena, &environ, grouped);
+    try system.variables(arena, &environ, by.group);
     var child = spawned: {
         defer theirs.deinit(io);
         break :spawned conduit.Child.spawn(gpa, io, .{
-            .argv = try system.command(arena, program.path, grouped),
+            .argv = try system.command(arena, program.path, by.group),
             .environ = &environ,
             .stdio = if (what == .program) options.stdio else if (terminal) |own| .{ .pty = own } else .ignore,
             .channel = .{ .file = .of(theirs.borrow().*), .variable = wire.channel_variable },

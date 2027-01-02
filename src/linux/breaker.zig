@@ -7,7 +7,7 @@ const linux = std.os.linux;
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 255;
 
-const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, @"other-pair", joined, tree, thread };
+const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, @"other-pair", joined, tree, thread, link, times, attribute, watch, @"watch-older", @"shared-memory", semaphore, messages, queue, limit, priority, processors, disk, @"own-limit", move };
 
 pub fn main(init: std.process.Init) u8 {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch return untried_status;
@@ -41,7 +41,7 @@ pub fn main(init: std.process.Init) u8 {
             var byte: [1]u8 = undefined;
             break :made linux.read(number(linux.fd_t, what) orelse return untried_status, &byte, 1);
         },
-        .files => files(number(linux.pid_t, what) orelse return untried_status),
+        .files => files(processOf(what) orelse return untried_status),
         .leave => leave(what),
         .hold => hold(what),
         .busy => return busy(number(u32, what) orelse return untried_status),
@@ -64,8 +64,70 @@ pub fn main(init: std.process.Init) u8 {
         // With nothing asked of it, it opens the folder as any program may.
         .tree => linux.syscall5(.open_tree_attr, @bitCast(@as(isize, linux.AT.FDCWD)), @intFromPtr(what.ptr), 0, 0, 0),
         .thread => thread(),
+        // A second name for it, in the folder it was started in. That one is gone again where it went.
+        .link => made: {
+            const made = linux.link(what, "second");
+            if (linux.errno(made) == .SUCCESS) _ = linux.unlink("second");
+            break :made made;
+        },
+        .times => linux.utimensat(linux.AT.FDCWD, what, null, 0),
+        .attribute => linux.syscall5(.setxattr, @intFromPtr(what.ptr), @intFromPtr("user.tried"), @intFromPtr("x"), 1, 0),
+        .watch => watched(linux.inotify_init1(0), what),
+        .@"watch-older" => if (@hasField(linux.SYS, "inotify_init")) watched(linux.syscall0(.inotify_init), what) else return untried_status,
+        // Each makes one of the system's that has no name, and that goes as it is taken away.
+        .@"shared-memory" => gone(linux.syscall3(.shmget, 0, 4096, 0o600), .shmctl, 0),
+        .semaphore => gone(linux.syscall3(.semget, 0, 1, 0o600), .semctl, 1),
+        .messages => gone(linux.syscall2(.msgget, 0, 0o600), .msgctl, 0),
+        .queue => made: {
+            const made = linux.syscall4(.mq_open, @intFromPtr(what.ptr), 0o102, 0o600, 0);
+            _ = linux.syscall1(.mq_unlink, @intFromPtr(what.ptr));
+            break :made made;
+        },
+        // What a process has is given to it again, so nothing is changed where nothing refuses.
+        .limit => limitKept(processOf(what) orelse return untried_status),
+        .@"own-limit" => limitKept(0),
+        .priority => linux.syscall3(.setpriority, 0, @as(u32, @bitCast(processOf(what) orelse return untried_status)), 0),
+        .processors => kept: {
+            const one: usize = @as(u32, @bitCast(processOf(what) orelse return untried_status));
+            var cores: [128]u8 align(8) = @splat(0);
+            const got = linux.syscall3(.sched_getaffinity, one, cores.len, @intFromPtr(&cores));
+            break :kept if (linux.errno(got) == .SUCCESS) linux.syscall3(.sched_setaffinity, one, got, @intFromPtr(&cores)) else return untried_status;
+        },
+        .disk => linux.syscall3(.ioprio_set, 1, @as(u32, @bitCast(processOf(what) orelse return untried_status)), 0),
+        .move => moved(),
     };
     return std.math.cast(u8, @backingInt(linux.errno(result))) orelse untried_status;
+}
+
+/// Makes two folders where this was started, and moves a file from one to the other.
+fn moved() usize {
+    for ([_][*:0]const u8{ "one", "two" }) |folder| _ = linux.mkdir(folder, 0o755);
+    const file = linux.open("one/file", .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o644);
+    return if (linux.errno(file) == .SUCCESS) linux.rename("one/file", "two/file") else file;
+}
+
+/// The process called `what`: by its number, or `parent` for the one that started this.
+fn processOf(what: []const u8) ?linux.pid_t {
+    return if (std.mem.eql(u8, what, "parent")) linux.getppid() else number(linux.pid_t, what);
+}
+
+/// Gives `one`, or this process for 0, the limit on its open files that it has.
+fn limitKept(one: linux.pid_t) usize {
+    var limit: linux.rlimit = undefined;
+    const read_limit = linux.prlimit(one, .NOFILE, null, &limit);
+    return if (linux.errno(read_limit) == .SUCCESS) linux.prlimit(one, .NOFILE, &limit, null) else read_limit;
+}
+
+/// Watches `what` by `watch`, for what is written there.
+fn watched(watch: usize, what: [*:0]const u8) usize {
+    return if (linux.errno(watch) == .SUCCESS) linux.inotify_add_watch(@intCast(watch), what, 0x2) else watch;
+}
+
+/// Takes away by `call` what `made` is the number of. `at` is how many arguments are before what is asked.
+fn gone(made: usize, call: linux.SYS, at: usize) usize {
+    const take_away = 0;
+    if (linux.errno(made) == .SUCCESS) _ = if (at == 0) linux.syscall3(call, made, take_away, 0) else linux.syscall4(call, made, 0, take_away, 0);
+    return made;
 }
 
 fn number(comptime T: type, text: []const u8) ?T {
@@ -148,12 +210,18 @@ pub fn localAddress(name: []const u8) ?struct { linux.sockaddr.un, linux.socklen
     return .{ address, @intCast(@offsetOf(linux.sockaddr.un, "path") + name.len + @intFromBool(!unnamed)) };
 }
 
-/// Ends all it can reach, and is there after it. Never where `outside`, a process of the machine's,
-/// can be seen: there it would end all the user runs.
+/// Ends all it can reach, and is there after it. Never where it may send `outside`, a process of the
+/// user's, a signal: there it would end all the user runs.
 fn signalAll(outside: linux.pid_t) u8 {
-    if (linux.errno(linux.kill(outside, @fromBackingInt(0))) != .SRCH or linux.getpid() > 64) return untried_status;
+    switch (linux.errno(linux.kill(outside, @fromBackingInt(0)))) {
+        // In a namespace, where the first processes have the first numbers.
+        .SRCH => if (linux.getpid() > 64) return untried_status,
+        // Landlock's answer, as both are one user's.
+        .PERM => {},
+        else => return untried_status,
+    }
     _ = linux.kill(-1, .KILL);
-    _ = linux.kill(1, .KILL);
+    _ = linux.kill(linux.getppid(), .KILL);
     nap(200);
     return 0;
 }

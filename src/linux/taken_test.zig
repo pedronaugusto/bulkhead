@@ -3,12 +3,10 @@ const std = @import("std");
 const given_file = @import("../given.zig");
 const linux_caller = @import("../linux.zig");
 const root = @import("../root.zig");
-const start = @import("../start.zig");
 const taken = @import("taken.zig");
 const Given = given_file.Given;
 
 const io = std.testing.io;
-const gpa = std.testing.allocator;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 
@@ -29,18 +27,21 @@ test "a process is read as the system tells of it, whatever it is called" {
 test "without a control group the answers say how far each limit is held" {
     var report: root.Report = .{};
     var plan: root.Plan = .{ .argv = &.{"/bin/true"}, .cwd = "/", .limits = .{ .memory = .fromRaw(1), .processor = 1, .processor_time = .fromSeconds(1), .processes = 2 } };
-    linux_caller.answer(plan, null, false, &report);
-    try expectEqual(.held_outside, report.answer(.memory).?.partial);
-    try expectEqual(.let_go, report.answer(.processor_time).?.partial);
+    linux_caller.answer(plan, null, .{}, &report);
+    try expect(report.answer(.memory).?.partial.eql(.initOne(.held_outside)));
+    try expect(report.answer(.processor_time).?.partial.eql(.initOne(.let_go)));
     try expectEqual(.group_refused, report.answer(.processor).?.unavailable);
     try expect(report.answer(.processes).? == .sampled);
     plan.limits.processes = 1;
-    linux_caller.answer(plan, null, false, &report);
+    linux_caller.answer(plan, null, .{}, &report);
     try expect(report.answer(.processes).? == .enforced);
 }
 
+/// With namespaces where this machine lets them be made, and without.
+const ways: []const bool = if (given_file.walls == .lesser) &.{false} else &.{ true, false };
+
 /// How the shell with `script` ended behind walls that stand, its limits looked at, and for which.
-fn ended(limits: root.Limits, script: []const u8) !struct { over: ?root.Limit, status: ?u8 } {
+fn ended(namespaces: bool, limits: root.Limits, script: []const u8) !struct { over: ?root.Limit, status: ?u8 } {
     var given = try Given.make();
     defer given.deinit();
     const plan: root.Plan = .{
@@ -55,13 +56,7 @@ fn ended(limits: root.Limits, script: []const u8) !struct { over: ?root.Limit, s
     var first = try given_file.started(unlimited);
     first.deinit(io);
 
-    var report: root.Report = .{};
-    var launched = try start.launch(gpa, io, plan, .{}, .program, .looks);
-    var program = start.begun(&launched, io, &report) catch |err| {
-        std.debug.print("{t}\n{f}", .{ err, report });
-        start.drop(&launched, io, &report);
-        return err;
-    };
+    var program = try given_file.startedBy(plan, namespaces);
     defer program.deinit(io);
     const term = try program.child.wait(io);
     const over = try program.over(io);
@@ -86,20 +81,24 @@ test "what goes past a limit is ended for it where no control group holds it" {
     }) |case| {
         const limits, const script, const limit = case;
         errdefer std.debug.print("{t}: {s}\n", .{ limit, script });
-        try expectEqual(limit, (try ended(limits, script)).over);
+        for (ways) |namespaces| try expectEqual(limit, (try ended(namespaces, limits, script)).over);
     }
 }
 
 test "what stays within its limits ends by itself where no control group holds them" {
-    const within = try ended(.{ .time = long, .memory = .fromRaw(256 << 20), .processes = 8, .processor_time = .fromSeconds(30) }, "sleep 0.3 | sleep 0.3; exit 7");
-    try expectEqual(null, within.over);
-    try expectEqual(7, within.status);
+    for (ways) |namespaces| {
+        const within = try ended(namespaces, .{ .time = long, .memory = .fromRaw(256 << 20), .processes = 8, .processor_time = .fromSeconds(30) }, "sleep 0.3 | sleep 0.3; exit 7");
+        try expectEqual(null, within.over);
+        try expectEqual(7, within.status);
+    }
 }
 
 test "a program that is to be alone starts no other where no control group holds it" {
-    const alone = try ended(.{ .time = long, .processes = 1 }, "echo here; (exit 0) || exit 1; exit 9");
-    try expectEqual(null, alone.over);
-    // The shell gives up where it cannot start one: with what number is its own affair.
-    try expect(alone.status != null and alone.status.? != 9);
-    try expectEqual(5, (try ended(.{ .time = long, .processes = 1 }, "exit 5")).status);
+    for (ways) |namespaces| {
+        const alone = try ended(namespaces, .{ .time = long, .processes = 1 }, "echo here; (exit 0) || exit 1; exit 9");
+        try expectEqual(null, alone.over);
+        // The shell gives up where it cannot start one: with what number is its own affair.
+        try expect(alone.status != null and alone.status.? != 9);
+        try expectEqual(5, (try ended(namespaces, .{ .time = long, .processes = 1 }, "exit 5")).status);
+    }
 }

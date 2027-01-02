@@ -81,7 +81,16 @@ pub const Place = struct {
     }
 
     pub fn inside(_: *Place, asked: root.Plan) !u32 {
-        var program = try given_file.started(asked);
+        return endOf(try given_file.started(asked));
+    }
+
+    /// As `inside`, on Linux without namespaces.
+    pub fn insideWithout(_: *Place, asked: root.Plan) !u32 {
+        return endOf(try given_file.startedBy(asked, false));
+    }
+
+    fn endOf(started: root.Started) !u32 {
+        var program = started;
         defer program.deinit(io);
         const term = try program.child.wait(io);
         return if (term == .exited) term.exited else error.BrokeDown;

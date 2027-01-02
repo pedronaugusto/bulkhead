@@ -1,5 +1,8 @@
-//! seccomp: refuses the calls that neither the namespaces nor Landlock cover.
+//! seccomp: refuses the calls that neither the namespaces nor Landlock cover. Without namespaces
+//! those are more: what goes by another process's number, by a name of the whole machine's, or by the
+//! path of a file that is not opened.
 const builtin = @import("builtin");
+const std = @import("std");
 const system = @import("system.zig");
 const Steps = @import("steps.zig").Steps;
 const Instruction = system.Instruction;
@@ -13,6 +16,21 @@ const refused = [_]system.Call{
     .fspick,            .mount_setattr,  .setns,             .unshare,     .chroot,
     .open_tree_attr,
 };
+
+/// Without namespaces: memory, semaphores and messages by a name of the whole machine's, and watching,
+/// which tells of what is done in a folder that was not given. As on a system that has them not.
+const not_had = [_]system.Call{
+    .shmget,     .shmat,     .shmdt,         .shmctl,        .semget,       .semop,
+    .semtimedop, .semctl,    .msgget,        .msgsnd,        .msgrcv,       .msgctl,
+    .mq_open,    .mq_unlink, .inotify_init1, .fanotify_init, .file_setattr,
+};
+/// Without namespaces: a mark on a file, by its path. As on a folder that keeps none.
+const marking = [_]system.Call{ .setxattr, .lsetxattr, .removexattr, .lremovexattr, .setxattrat, .removexattrat };
+/// Without namespaces: what of a process may be changed by its number, the first argument. By 0 it is
+/// the one that asks.
+const changing = [_]system.Call{ .prlimit64, .sched_setaffinity, .sched_setscheduler, .sched_setparam, .sched_setattr };
+/// The same, where the first argument says what the second is the number of: this, for a process.
+const changing_second = [_]struct { system.Call, u32 }{ .{ .setpriority, 0 }, .{ .ioprio_set, 1 } };
 
 /// Where a call that gives a file its rights has them, and the flags without which it makes none.
 const Giving = struct { call: system.Call, rights_at: u32, flags_at: ?u32 = null };
@@ -33,6 +51,10 @@ fn olderGiving() []const Giving {
         .{ .call = .open, .rights_at = third_argument_at, .flags_at = second_argument_at },
     } else &.{};
 }
+/// The older call of x86-64 to watch by, which Arm64 has not.
+fn olderWatching() []const system.Call {
+    return if (builtin.target.cpu.arch == .x86_64) &.{.inotify_init} else &.{};
+}
 /// The rights that have a program run as its file's user or group, whoever starts it.
 const as_its_owner = 0o6000;
 /// Of the flags of `open`: a file is made, with a name or without.
@@ -45,19 +67,41 @@ const types_into_terminal = [_]u32{ 0x5412, 0x541c };
 
 /// Closes this process, and all it starts, to those calls. `NO_NEW_PRIVS` has to be set. One that is
 /// to stay `alone` starts no other, and no thread.
-pub fn close(steps: Steps, alone: bool) void {
-    steps.pass("seccomp", system.filterCalls(if (alone) &lone else &program));
+pub fn close(steps: Steps, alone: bool, stands: Stands) void {
+    steps.pass("seccomp", system.filterCalls(switch (stands) {
+        inline else => |by| if (alone) &Filter(true, by).instructions else &Filter(false, by).instructions,
+    }));
 }
+
+/// What the filter stands beside.
+pub const Stands = enum {
+    namespaces,
+    /// Landlock alone, and the network is open.
+    alone_open,
+    /// Landlock alone, and the network is closed: by this filter.
+    alone_closed,
+};
 
 /// The calls of x86-64 that start a process and have no flags. Arm64 has none of them.
 const starting: []const system.Call = if (builtin.target.cpu.arch == .x86_64) &.{ .fork, .vfork } else &.{};
 
-/// The two filters, each put together once, by the compiler.
-const program = made(false)[0..made(false).len].*;
-const lone = made(true)[0..made(true).len].*;
+/// A filter, put together once, by the compiler.
+fn Filter(comptime alone: bool, comptime stands: Stands) type {
+    return struct {
+        const instructions = made(alone, stands)[0..made(alone, stands).len].*;
+    };
+}
 
-fn made(comptime alone: bool) []const Instruction {
+/// The highest number of a call this was written for.
+const last_known = last: {
     @setEvalBranchQuota(10_000);
+    var last: u32 = 0;
+    for (std.enums.values(system.Call)) |call| last = @max(last, numberOf(call));
+    break :last last;
+};
+
+fn made(comptime alone: bool, comptime stands: Stands) []const Instruction {
+    @setEvalBranchQuota(20_000);
     var list: []const Instruction = &.{
         load(architecture_at),
         unless(architecture, 1, 0),
@@ -70,6 +114,8 @@ fn made(comptime alone: bool) []const Instruction {
         give(verdict.kill),
     };
     for (refused) |call| list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(not_permitted) };
+    if (stands != .namespaces) list = list ++ withoutNamespaces();
+    if (stands == .alone_closed) list = list ++ [_]Instruction{ unless(numberOf(.socket), 0, 1), give(not_permitted) };
     // As a control group refuses one more.
     if (alone) for (starting ++ &[_]system.Call{.clone}) |call| {
         list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(verdict.refuse(.AGAIN)) };
@@ -113,6 +159,37 @@ fn made(comptime alone: bool) []const Instruction {
     };
     for (giving ++ olderGiving()) |each| list = list ++ refuseOwnersRights(each);
     list = list ++ [_]Instruction{give(verdict.allow)};
+    return list;
+}
+
+/// What a namespace would have kept to the program's own.
+fn withoutNamespaces() []const Instruction {
+    var list: []const Instruction = &.{
+        // A newer one may be another way to a file or a process: which, nobody knows yet.
+        .{ .code = 0x25, .jt = 0, .jf = 1, .k = last_known },
+        give(verdict.refuse(.NOSYS)),
+    };
+    for (not_had ++ olderWatching()) |call| list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(verdict.refuse(.NOSYS)) };
+    for (marking) |call| list = list ++ [_]Instruction{ unless(numberOf(call), 0, 1), give(verdict.refuse(.OPNOTSUPP)) };
+    for (changing) |call| list = list ++ [_]Instruction{
+        unless(numberOf(call), 0, 4),
+        load(first_argument_at),
+        unless(0, 1, 0),
+        give(not_permitted),
+        give(verdict.allow),
+    };
+    for (changing_second) |each| {
+        const call, const a_process = each;
+        list = list ++ [_]Instruction{
+            unless(numberOf(call), 0, 6),
+            load(first_argument_at),
+            unless(a_process, 0, 2),
+            load(second_argument_at),
+            unless(0, 1, 0),
+            give(not_permitted),
+            give(verdict.allow),
+        };
+    }
     return list;
 }
 

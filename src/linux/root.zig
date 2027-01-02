@@ -1,5 +1,6 @@
-//! The file system a program finds inside: an empty root in memory, the folders it was given, the
-//! system's own to read, and nothing else. What is not mounted here is not there to be reached.
+//! The file system a program finds inside. Where namespaces may be made: an empty root in memory, the
+//! folders it was given, the system's own to read, and nothing else, so what is not mounted is not
+//! there to be reached. Where none may: the machine's own, and the rules that keep it to the same.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const landlock = @import("landlock.zig");
@@ -12,8 +13,8 @@ const print = step.print;
 const Rule = landlock.Rule;
 const isFolder = landlock.isFolder;
 
-/// Where the program finds the folder made for it.
-pub const home = "/tmp";
+/// Where the folder made for the program is in a root of its own.
+const home = "/tmp";
 
 /// What a program needs of the system to start at all, to read. Those that are not there are left
 /// out, and those that are links are links inside too.
@@ -116,6 +117,46 @@ pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
     }
     steps.pass("the root itself to read", system.deny("/", .{ .writing = true, .all_below = false, .devices = true }));
     return rules.items;
+}
+
+/// The rules for the same folders where they are, for a program in no namespace: the machine's root is
+/// its own, and Landlock alone keeps it to these. What `enter` writes for it is not there, and of
+/// `/proc`, which shows the machine's, nothing is written.
+pub fn stay(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
+    var rules: std.ArrayList(Rule) = .empty;
+    for (system_folders) |path| {
+        var to: [1]u8 = undefined;
+        // Where a link leads is given by its own name, or is not.
+        if (system.find(path).passed() and !system.readLink(path, &to).passed()) add(steps, arena, &rules, path, false);
+    }
+    for (certificates) |path| if (followed(steps, arena, path) != null) add(steps, arena, &rules, path, false);
+    if (order.network == .open) for (names) |path| if (followed(steps, arena, path) != null) add(steps, arena, &rules, path, false);
+    for (devices) |path| add(steps, arena, &rules, path, true);
+    add(steps, arena, &rules, "/proc", false);
+    if (order.terminal) {
+        var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const length = steps.take("the terminal's name", system.readLink("/proc/self/fd/0", &buffer));
+        add(steps, arena, &rules, print(steps, arena, "{s}", .{buffer[0..length]}), true);
+        add(steps, arena, &rules, "/dev/tty", true);
+    }
+    rules.append(arena, .{ .path = homeOf(steps, arena, order), .write = true, .followed = true }) catch steps.outOfMemory();
+    for (order.folders) |folder|
+        rules.append(arena, .{ .path = print(steps, arena, "{s}", .{folder.path}), .write = folder.access == .write, .followed = true }) catch steps.outOfMemory();
+    return rules.items;
+}
+
+/// Whether `path`, and where it leads if it is a link, is in what `rules` give. To ask the system whether
+/// it may be run is to ask who the user is, and not Landlock.
+pub fn isGiven(steps: Steps, arena: Allocator, rules: []const Rule, path: [:0]const u8) bool {
+    const real = followed(steps, arena, path) orelse return false;
+    return for (rules) |rule| {
+        if (plan_file.isWithin(real, followed(steps, arena, rule.path) orelse continue)) break true;
+    } else false;
+}
+
+/// Where the program finds the folder made for it.
+pub fn homeOf(steps: Steps, arena: Allocator, order: wire.Order) [:0]const u8 {
+    return if (order.by.namespaces) home else print(steps, arena, "{s}/home", .{order.base});
 }
 
 /// Leaves what `/proc` shows beside the processes to be read alone: the machine's settings, and what

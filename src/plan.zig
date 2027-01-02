@@ -175,18 +175,19 @@ pub const Host = struct {
 /// said for five seconds what they take, so that a limit looked at in steps cannot be kept, all is
 /// ended.
 ///
-/// On Linux all but `time` need a control group, which this package asks of the user's own systemd:
+/// On Linux a control group holds all but `time`, which this package asks of the user's own systemd:
 /// `/usr/bin/systemd-run`, control groups of the second version, and a user manager that runs. A
 /// login starts one; for a user who has none, as that of a service, `loginctl enable-linger` does.
 /// `processor` also needs that manager to have been given the processors' controller. Where one is
-/// missing the limits that need it are `group_refused`, and the report names the step.
+/// missing `processor` is `group_refused`, the others are looked at in steps and answered as that, and
+/// the report names the step.
 pub const Limits = struct {
     memory: ?aegis.units.Bytes(u64) = null,
     /// How much of the machine's processors at once, in hundredths of one: 150 is one and a half.
     processor: ?u32 = null,
     /// How much of them in all, from the start to the end, that of every process together: two
     /// that are busy for a second take two. No system refuses more, so it is `sampled` at best,
-    /// and `partial` for `let_go` on macOS.
+    /// and `partial` for `let_go` on macOS, and on Linux without a control group.
     processor_time: ?std.Io.Duration = null,
     /// How many processes at once, the program itself among them. On Linux each thread counts as one.
     processes: ?u32 = null,
