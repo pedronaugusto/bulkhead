@@ -16,7 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A program may have a terminal of its own, `.stdio = .pty`, and what is typed there interrupts it. On Linux and macOS it leads the terminal's session, so a shell in it has its jobs. On Windows it is on a console made for this start alone, with its helper.
 - On Linux without a control group the limits are looked at instead of refused: `processes` is `sampled`, and `enforced` where it is 1, `processor_time` is `.{ .partial = .let_go }` and `memory` `.{ .partial = .held_outside }`. A plan that does not accept that is refused, as before.
-- On a Linux that lets no program make a user namespace, as Ubuntu does as it comes, the walls stand by Landlock and seccomp from Linux 6.12 on. `files` is then `partial` for `mode_outside` and `others_seen`, and a plan that does not accept both is refused. `Report.namespaces` names the step that was refused. Such a program has no network of its own within it either, no `/tmp` but its `TMPDIR`, no shared memory of System V's, and cannot watch files.
+- On a Linux that lets no program make a user namespace, as Ubuntu does as it comes, the walls stand by Landlock and seccomp from Linux 6.12 on. `files` is then `partial` for `mode_outside` and `others_seen`, and a plan that does not accept both is refused. `Report.namespaces` names the step that was refused, and the report as text says what would change it. Such a program has no network of its own within it either, no `/tmp` but its `TMPDIR`, no shared memory of System V's, and cannot watch files.
 
 ### Changed
 

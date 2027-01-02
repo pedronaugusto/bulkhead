@@ -73,9 +73,11 @@ test "each way past the walls goes through outside, and is refused inside" {
         .{ "write", try place.at("outside/new"), .NOENT },
         .{ "write", try place.at("new"), .ROFS },
         .{ "mode", secret, .NOENT },
+        .{ "group", secret, .NOENT },
         .{ "write", try place.at("shown/file"), .ROFS },
         .{ "write", try place.at("shown/new"), .ROFS },
         .{ "mode", try place.at("shown/file"), .ROFS },
+        .{ "group", try place.at("shown/file"), .ROFS },
         .{ "connect", port, .CONNREFUSED },
         .{ "route", "443", .NETUNREACH },
         .{ "local", sockets[0].tried, .PERM },
@@ -188,6 +190,7 @@ test "without namespaces each way past the walls goes through outside, and is re
         // What is said to be open: `mode_outside`, and `others_seen`.
         .{ "mode", secret, .SUCCESS },
         .{ "times", secret, .SUCCESS },
+        .{ "group", secret, .SUCCESS },
         .{ "read", try place.text("/proc/{d}/cmdline", .{beside.id.?}), .SUCCESS },
         // What was given is there, and a program does with itself as it likes.
         .{ "read", try place.at("shown/file"), .SUCCESS },

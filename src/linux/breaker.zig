@@ -7,7 +7,7 @@ const linux = std.os.linux;
 /// Where it was asked for nothing it knows, or could not try.
 const untried_status = 255;
 
-const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, @"other-pair", joined, tree, thread, link, times, attribute, watch, @"watch-older", @"shared-memory", semaphore, messages, queue, limit, priority, processors, disk, @"own-limit", move };
+const Way = enum { read, write, mode, connect, route, local, namespace, clone, ring, traced, keys, vsock, signal, @"signal-all", descriptor, files, leave, hold, busy, resolve, machine, unheard, kept, privileged, @"privileged-new", pair, @"other-pair", joined, tree, thread, link, times, group, attribute, watch, @"watch-older", @"shared-memory", semaphore, messages, queue, limit, priority, processors, disk, @"own-limit", move };
 
 pub fn main(init: std.process.Init) u8 {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch return untried_status;
@@ -71,6 +71,8 @@ pub fn main(init: std.process.Init) u8 {
             break :made made;
         },
         .times => linux.utimensat(linux.AT.FDCWD, what, null, 0),
+        // The one it has, as its maker's: nothing is changed where nothing refuses.
+        .group => linux.fchownat(linux.AT.FDCWD, what, std.math.maxInt(linux.uid_t), linux.getegid(), 0),
         .attribute => linux.syscall5(.setxattr, @intFromPtr(what.ptr), @intFromPtr("user.tried"), @intFromPtr("x"), 1, 0),
         .watch => watched(linux.inotify_init1(0), what),
         .@"watch-older" => if (@hasField(linux.SYS, "inotify_init")) watched(linux.syscall0(.inotify_init), what) else return untried_status,

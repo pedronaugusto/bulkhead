@@ -94,12 +94,12 @@ test "a report reads as a line for each promise asked for" {
     var buffer: [1024]u8 = undefined;
     const text = try std.mem.print(&buffer, "{f}", .{report});
     try std.testing.expectEqualStrings(
-        \\files: partial: the program sees that a file outside is there, how large it is and where a link leads, and can change its mode and its times, but not read or write it; and the program sees what else runs on the machine, each with its arguments, in which there may be a secret, its mounts and its control group, and the machine's connections, but can stop, end and read none of it
+        \\files: partial: the program sees that a file outside is there, how large it is and where a link leads, and can change its mode, its times and which of the user's groups it belongs to, but not read or write it; and the program sees what else runs on the machine, each with its arguments, in which there may be a secret, its mounts and its control group, and the machine's connections, but can stop, end and read none of it
         \\network: enforced
         \\ending: enforced
         \\the system refused the mount namespace: 13
         \\the system refused control group: the one of memory: 2
-        \\the system refused namespace: the mounts': 1
+        \\the walls stand without namespaces, as the system refused namespace: the mounts': 1; on Ubuntu an administrator can allow them to an installed helper, by an AppArmor profile with `userns`
         \\
     , text);
 }

@@ -74,7 +74,7 @@ pub const Gap = enum {
     /// What it leaves open, as a sentence for whoever runs the program.
     pub fn words(gap: Gap) []const u8 {
         return switch (gap) {
-            .mode_outside => "the program sees that a file outside is there, how large it is and where a link leads, and can change its mode and its times, but not read or write it",
+            .mode_outside => "the program sees that a file outside is there, how large it is and where a link leads, and can change its mode, its times and which of the user's groups it belongs to, but not read or write it",
             .others_seen => "the program sees what else runs on the machine, each with its arguments, in which there may be a secret, its mounts and its control group, and the machine's connections, but can stop, end and read none of it",
             .given_to_every_package => "the program can read what this machine lets every app package read, as the system's own folders and the installed programs, and write what it lets every one write, though it was not given it",
             .names_asked => "the program can have the system look up any name, and so tell something out by the names it asks for",

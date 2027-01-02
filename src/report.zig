@@ -77,7 +77,8 @@ pub const Report = struct {
             const given = report.answers.get(promise) orelse continue;
             try writer.print("{t}: {f}\n", .{ promise, given });
         }
-        for ([_]?Step{ report.failed, report.group, report.namespaces }) |refusal| if (refusal) |step| try writer.print("the system refused {s}: {d}\n", .{ step.name(), step.code });
+        for ([_]?Step{ report.failed, report.group }) |refusal| if (refusal) |step| try writer.print("the system refused {s}: {d}\n", .{ step.name(), step.code });
+        if (report.namespaces) |step| try writer.print("the walls stand without namespaces, as the system refused {s}: {d}; on Ubuntu an administrator can allow them to an installed helper, by an AppArmor profile with `userns`\n", .{ step.name(), step.code });
         if (report.not_shown) try writer.writeAll("it was not shown that all started for the set-up has ended\n");
     }
 };
