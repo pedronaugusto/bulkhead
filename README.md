@@ -18,15 +18,9 @@ Each of these is refused by name, before anything is started. None is answered b
 - **A list of hosts.** `Network.hosts` is `unwritten` on every system. The network is closed or
   open, and on Windows closed alone.
 
-Where a Linux from 6.12 on lets no program make a user namespace, as Ubuntu does as it comes, `files`
-is `partial`, and nothing is started unless the plan accepts both gaps by name. By `mode_outside` the
-program sees that a file outside is there, and can change its mode and its times, but not read or
-write it. By `others_seen` it sees what else runs on the machine, with its arguments. It also finds
-less. Its `HOME` and `TMPDIR` are one folder made for it, and the machine's `/tmp` is closed to it. A
-closed network has not even this machine's own ports. The users' names are not there. Shared memory
-of System V's and message queues answer as on a system without them. No file can be watched for
-changes: `inotify` and `fanotify` answer `ENOSYS`, at which some tools, `tail -f` and `tsc --watch`
-among them, look again and again by themselves, and others have to be told to, or stop.
+Where a Linux from 6.12 on lets no program make a user namespace, as Ubuntu does as it comes, the
+walls hold less, and nothing is started unless the plan says that this will do:
+[On Linux without namespaces](#on-linux-without-namespaces).
 
 On Windows a `.bat` or `.cmd` is not started as the program: `error.BatchFile`. The system would
 hand its line to `cmd.exe`, which reads `&`, `|` and `%` in an argument as its own. To have a line
@@ -112,7 +106,7 @@ started when you call `finish` or when your own program ends, however that happe
 
 | Promise | Linux | macOS | Windows |
 |---|---|---|---|
-| Only the folders named are read and written | yes | yes | in part: what the machine lets every app package read or write can be read or written too |
+| Only the folders named are read and written | yes; without namespaces in part, [as below](#on-linux-without-namespaces) | yes | in part: what the machine lets every app package read or write can be read or written too |
 | No network, this machine's own ports included | yes | yes | yes |
 | Nothing outlives the program | yes | yes | yes |
 | Running time | yes | yes | yes |
@@ -126,11 +120,47 @@ How each wall is made and proven is in [the design](docs/design.md).
 A limit looked at in steps can be passed for a moment before the program is ended. A plan that
 asks for one says that this will do (`Accepted.sampled`), or nothing is started. For a promise held
 in part it names the gap: `.partial = .let_go` for the processor time on macOS,
-`.partial = .given_to_every_package` for the folders on Windows, and on Linux without a control
-group `.partial = .let_go` and `.partial = .held_outside`, for the memory.
+`.partial = .given_to_every_package` for the folders on Windows, on Linux without a control
+group `.partial = .let_go` and `.partial = .held_outside`, for the memory, and on Linux without
+namespaces the two below, for the folders.
 
 On Windows the helper puts the program into its job right after it started it, suspended. A helper
 that is killed in between leaves that process there. It has run nothing, and never does.
+
+### On Linux without namespaces
+
+Every start tries the walls with namespaces first. Where the system refuses them, it tries those that
+Landlock and seccomp make alone, which takes Linux 6.12. These hold the network, the end, the time and
+the limits as the table says, and the folders in part: no file outside is read, written, made or
+removed, but two gaps stay open.
+
+- `mode_outside`: the program sees that a file outside is there, how large it is and where a link
+  leads, and can change its mode, its times and which of your groups it belongs to.
+- `others_seen`: it sees what else runs on the machine, with the arguments, in which there may be a
+  secret, and the machine's connections. It can stop, end and read none of it.
+
+A plan that takes this accepts both, and one that does not is never started so:
+
+```zig
+.accept = &.{ .{ .partial = .mode_outside }, .{ .partial = .others_seen } },
+```
+
+**Which one you got** is in the report, after `start` and after `check`, which starts nothing:
+`report.namespaces` is null where the walls stand with namespaces, and else the step the system
+refused. `report.answer(.files)` is `.enforced` or `.partial` with the two gaps. Printed with `{f}` the
+report says it in words, and what would allow the namespaces.
+
+A program also finds less there than with namespaces, and may have to be told:
+
+- `HOME` and `TMPDIR` are one folder made for it. The machine's `/tmp` is closed to it.
+- A closed network has not even this machine's own ports: no socket of the internet's is made.
+- The users' names are not there, as `/etc/passwd` is not.
+- No file is watched for changes: `inotify` and `fanotify` answer `ENOSYS`. Some tools, `tail -f` and
+  `tsc --watch` among them, then look again and again by themselves. Others have to be told to, or stop.
+- Shared memory, semaphores and messages of System V's and message queues are `ENOSYS` too, and so is
+  every call newer than this version knows.
+- Limits, priority and processors are changed by a process for itself alone, as 0. By a number, its
+  own too, it is `EPERM`. Extended attributes are not set by a path: `EOPNOTSUPP`.
 
 ## What the machine needs
 

@@ -62,7 +62,7 @@ by name. There is no switch for "as good as possible": with one, a rule can be l
 **The walls are proven from inside, at every start.** From where the program will stand the helper
 tries what each wall has to refuse: a file outside to read, a file to make in no folder given, and
 the machine's network where it is closed. On Linux it also tries a namespace, a local socket and the
-machine's settings. The file outside is read from outside first, or being refused it would show
+machine's settings, or without namespaces a signal to the first process inside and a change of its turn. The file outside is read from outside first, or being refused it would show
 nothing. One try that gets through is a start refused.
 
 ## Linux
@@ -106,7 +106,8 @@ beside it says only that there may be something to read, as the program can send
   comes to it to be waited for, so that is counted too; what ends with a parent that takes no word of
   its children is not. Memory is what the processes hold themselves, and where that is over the
   limit it is asked again with what they share counted once. Files kept in memory belong to no
-  process, so that answer is partial. To start no other process at all is refused by seccomp, which
+  process, so that answer is partial. Without namespaces that `/proc` is the machine's, and the program's
+  processes are those this one may send a signal to. To start no other process at all is refused by seccomp, which
   is a wall. Nothing but a group holds a share of the processors.
 
 All rights in the namespace are dropped, and none can be gained, before the program begins.
@@ -138,10 +139,17 @@ place, and the other way round.
   one alone, and some at a limit's alone, which would tell the user of a limit that is not the cause.
   So is a call newer than this package knows, as it may be another way to a file.
 
-Two things stay open, each a gap with a name. A file's mode and times are changed by its path: the
+Two things stay open, each a gap with a name. A file's mode, times and group are changed by its path: the
 path lies in memory, where no filter reads, and Git, tar and compilers need the call. And `/proc` shows
 all processes, which programs need to see for themselves: a rule for their own alone cannot be
 written, as it would have to name folders that are made later.
+
+The caller is not left to guess which walls it has. `files` is `enforced` with namespaces and `partial`
+without, `Report.namespaces` is the step that was refused, and a plan that does not name both gaps is
+not started. The stronger walls are always tried first, and no word in a plan asks for the lesser.
+
+In a namespace the system itself ends what is left. Here the helper's processes do, each for the other:
+all of them killed from outside in the same moment leave the program running, still behind its walls.
 
 ## macOS
 
@@ -289,6 +297,6 @@ A small program tries one way past the walls and ends with the system's own numb
 twice: outside, where it has to get through, and inside, where it has to be refused. Without the
 first, a broken test looks like a strong wall.
 
-The tries that send a signal to every process, or reach the network, run only with `-Dwalls=made`,
-on a machine that is nobody's. A machine that makes no walls skips the tests that need them, by
+The tries that send a signal to every process, or reach the network, run only with `-Dwalls=made` or
+`-Dwalls=lesser`, on a machine that is nobody's. A machine that makes no walls skips the tests that need them, by
 name.
