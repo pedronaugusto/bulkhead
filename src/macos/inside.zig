@@ -15,7 +15,11 @@ pub fn start(arena: Allocator, order: wire.Order, channel: system.File, tell: wi
     teller = tell;
     const cwd = text(arena, "{s}", .{order.cwd});
     if (!system.enterFolder(cwd)) refuse("the working folder", system.lastError());
+    // On a terminal a word of it would be left that nobody reads, and hold this process in its end.
+    if (order.trial and !system.silence()) refuse("silence for the trial", system.lastError());
     prove(arena, order);
+    // It leads a session already, and no other has this terminal.
+    if (order.terminal and !system.takeTerminal()) refuse("the terminal", system.lastError());
     const program = text(arena, "{s}", .{order.program});
     if (system.whyNotRun(program)) |why| refuse(wire.program_step, why);
     tell(.standing);
@@ -48,7 +52,7 @@ fn prove(arena: Allocator, order: wire.Order) void {
     if (order.network != .open and system.reachesItself()) refuse("proof: the network was reached", 0);
     // Behind walls of its own a process could refuse itself the name it is found by, and would then
     // be left running. The call speaks to the program's own stream of errors as it is refused, so
-    // it is for the trial, which has none.
+    // it is for the trial, whose own leads nowhere.
     if (order.trial and system.enterSandbox("(version 1)(allow default)(deny mach-lookup)"))
         refuse("proof: walls of its own were made inside", 0);
 }

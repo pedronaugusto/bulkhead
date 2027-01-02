@@ -25,8 +25,10 @@ pub const system = switch (builtin.target.os.tag) {
 /// How the program is started, beside what it is given.
 pub const Options = struct {
     /// The program's streams. This process's own only where that is said: a terminal of the
-    /// caller's can be typed into. A terminal of the program's own, `.pty`, is refused by
-    /// `error.NoTerminal`.
+    /// caller's can be typed into. On `.pty` the program has a terminal of its own, as it would
+    /// without walls: it leads the terminal's session, so what is typed there interrupts it, and it
+    /// is told of a new size and of the terminal's end. `conduit.Pty.releaseSlave` comes after the
+    /// start, as conduit says. On Windows `.pty` is `error.NoTerminal`.
     stdio: conduit.Child.Stdio = .ignore,
     /// An installed helper to start in place of the one carried here, by its whole path. A system
     /// that gives the right to make walls to a path needs one. On Windows the helper runs in the
@@ -47,7 +49,7 @@ pub const StartError = error{
     NotHeld,
     /// The system refused a step that had passed in the trial: the report names it.
     SetupFailed,
-    /// The streams asked for are a terminal, which this package does not hold inside on any system.
+    /// The streams asked for are a terminal, which this package does not hold inside on Windows.
     NoTerminal,
     /// A folder, or the working folder, is not there or is no folder.
     FolderNotFound,
@@ -119,7 +121,7 @@ pub fn drop(started: *Started, io: Io, report: *Report) void {
 }
 
 fn trial(gpa: Allocator, io: Io, plan: Plan, options: Options, report: *Report) StartError!void {
-    if (options.stdio == .pty) return error.NoTerminal;
+    if (options.stdio == .pty and !system.has_terminals) return error.NoTerminal;
     try plan.check();
     if (!system.possible) {
         var asked = plan.asked().iterator();
@@ -222,6 +224,8 @@ pub const Started = struct {
     left_to_end: bool = false,
     /// Private: whether `finish` has said all it has to.
     finished: bool = false,
+    /// Private: a trial's own terminal, in place of the caller's.
+    terminal: ?*conduit.Pty = null,
 
     /// The limit all was ended for, or null where the program ended by itself. For after its
     /// end: until then it waits for it.
@@ -390,6 +394,7 @@ pub const Started = struct {
 
     fn release(started: *Started, io: Io) void {
         started.child.deinit(io);
+        if (started.terminal) |terminal| closeTerminal(started.gpa, io, terminal);
         started.gpa.free(started.base);
         started.* = undefined;
     }
@@ -461,6 +466,7 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
         .argv = resolved.argv,
         .cwd = resolved.cwd,
         .trial = what == .trial,
+        .terminal = options.stdio == .pty,
         .base = base,
         .folders = resolved.folders,
         .links = links.items,
@@ -485,6 +491,9 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
         else => return error.HelperFailed,
     };
     errdefer if (program.file) |*file| file.deinit(io);
+    // A trial starts nothing of the caller's, so it has none of the caller's streams.
+    const terminal = if (what == .trial and options.stdio == .pty) try openTerminal(gpa, io) else null;
+    errdefer if (terminal) |own| closeTerminal(gpa, io, own);
     const channel = conduit.Channel.open(io) catch return error.HelperFailed;
     var ours = channel.parent;
     errdefer ours.deinit(io);
@@ -497,8 +506,7 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
         break :spawned conduit.Child.spawn(gpa, io, .{
             .argv = try system.command(arena, program.path, grouped),
             .environ = &environ,
-            // A trial starts nothing of the caller's, so it has none of the caller's streams.
-            .stdio = if (what == .trial) .ignore else options.stdio,
+            .stdio = if (what == .program) options.stdio else if (terminal) |own| .{ .pty = own } else .ignore,
             .channel = .{ .file = .of(theirs.borrow().*), .variable = wire.channel_variable },
         }) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
@@ -512,7 +520,20 @@ pub fn launch(gpa: Allocator, io: Io, plan: Plan, options: Options, what: enum {
         error.Canceled => |e| return e,
         else => return error.HelperFailed,
     };
-    return .{ .child = child, .channel = ours.move(), .helper = program.file, .base = base, .gpa = gpa };
+    return .{ .child = child, .channel = ours.move(), .helper = program.file, .base = base, .gpa = gpa, .terminal = terminal };
+}
+
+/// A terminal for a trial. It stays where it is, as the child on it goes by its place.
+fn openTerminal(gpa: Allocator, io: Io) StartError!*conduit.Pty {
+    const terminal = try gpa.create(conduit.Pty);
+    errdefer gpa.destroy(terminal);
+    terminal.* = conduit.Pty.open(gpa, io, .{}) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else error.HelperFailed;
+    return terminal;
+}
+
+fn closeTerminal(gpa: Allocator, io: Io, terminal: *conduit.Pty) void {
+    terminal.close(io);
+    gpa.destroy(terminal);
 }
 
 /// How many of `unit` there are in `time`, and one where it is less: no limit goes over as none.

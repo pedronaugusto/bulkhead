@@ -11,6 +11,7 @@ const orders = [_]wire.Order{
         .links = &.{.{ .at = "/called", .to = "/is" }},
         .cwd = "/work",
         .trial = true,
+        .terminal = true,
         .base = "/tmp/base",
         .folders = &.{ .{ .path = "/work", .access = .write }, .{ .path = "/opt", .access = .read } },
         .environ = &.{.{ .name = "A", .value = "1=2" }},

@@ -65,6 +65,8 @@ pub fn run(arena: Allocator, order: wire.Order, channel: system.File, tell: wire
 var teller: wire.Tell = undefined;
 /// The process inside, as far as there is one that was not waited for.
 var program: ?system.Process = null;
+/// Whether its streams are a terminal of its own.
+var on_terminal = false;
 /// By which all inside is ended where a step is refused.
 var marked: ?Mark = null;
 
@@ -91,10 +93,24 @@ fn endAll() struct { status: c_int, shown: bool } {
     var status = killed;
     if (program) |process| {
         system.send(.KILL, .{ .one = process });
-        status = system.waitFor(process) orelse status;
+        status = waitForKilled(process) orelse status;
         program = null;
     }
     return .{ .status = status, .shown = if (marked) |mark| mark.end() == .done else true };
+}
+
+/// How `process`, which was told to end, did. The system holds one that leads a terminal's session
+/// in its end until all that was written there is read. Whoever reads it has a second for that, and
+/// then it is thrown away: nobody may be reading, and a limit holds all the same. Again and again,
+/// as others inside may be writing still.
+fn waitForKilled(process: system.Process) ?c_int {
+    if (!on_terminal) return system.waitFor(process);
+    const until = now().saturatingAdd(.literal("1s"));
+    while (true) {
+        if (system.ended(process)) |status| return status;
+        if (now().compare(until) != .lt) system.throwAwayOutput();
+        system.nap(.literal("2ms"));
+    }
 }
 
 /// A look is not sure where a process ended meanwhile, as many do on a busy machine.
@@ -125,6 +141,7 @@ fn keep(arena: Allocator, order: wire.Order, channel: system.File, mark: Mark, o
     }
 
     marked = mark;
+    on_terminal = order.terminal;
     const started = begin(arena, order, mark);
     program = started.process;
     switch (hear(arena, started.channel) orelse gone: {
@@ -203,7 +220,9 @@ fn begin(arena: Allocator, order: wire.Order, mark: Mark) struct { process: syst
     var real: [system.path_most]u8 = undefined;
     const called = system.ownPath(&path) orelse refuse("the helper's own path", 0);
     const self = system.follow(called, &real) orelse refuse("the helper's own path", system.lastError());
-    const argv = profile.command(arena, order, self, mark.own) catch outOfMemory();
+    var terminal: [system.path_most]u8 = undefined;
+    const given: profile.Given = .{ .helper = self, .own = mark.own, .terminal = if (order.terminal) system.inputPath(&terminal) orelse refuse("the terminal's name", system.lastError()) else null };
+    const argv = profile.command(arena, order, given) catch outOfMemory();
     const message = wire.encode(arena, order) catch outOfMemory();
 
     const ends = system.channel() orelse refuse("a channel inside", system.lastError());

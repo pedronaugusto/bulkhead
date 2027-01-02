@@ -324,8 +324,9 @@ fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, l
     const forked = system.fork();
     steps.pass("the program's process", forked);
     const program = forked.process();
-    // By both, as either may be the first to need it.
-    _ = system.newGroup(program);
+    // By both, as either may be the first to need it. On a terminal it leads a session instead, which
+    // one that leads a group already may not make.
+    if (!order.terminal) _ = system.newGroup(program);
     if (program == 0) start(steps, arena, order, rules, outside);
     system.close(steps.to);
     // Since when all has been asked to stop, until all has.
@@ -376,6 +377,10 @@ fn inside(steps: Steps, arena: Allocator, order: wire.Order, outside: Outside, l
 
 /// The last walls, the proof of them all, and the program in this process's place.
 fn start(steps: Steps, arena: Allocator, order: wire.Order, rules: []const landlock.Rule, outside: Outside) noreturn {
+    if (order.terminal) {
+        steps.pass("the terminal: a session of its own", system.newSession());
+        steps.pass("the terminal", system.takeTerminal());
+    }
     dropRights(steps);
     landlock.close(steps, rules);
     filter.close(steps);

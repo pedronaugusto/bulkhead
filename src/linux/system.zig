@@ -391,6 +391,11 @@ pub fn newSession() Result {
     return given(linux.setsid());
 }
 
+/// Gives the terminal this process reads from, which no session has, to the session it leads.
+pub fn takeTerminal() Result {
+    return given(linux.ioctl(0, linux.T.IOCSCTTY, 0));
+}
+
 /// Makes `process` the first of a group of its own. 0 is this one.
 pub fn newGroup(process: Process) Result {
     return given(linux.setpgid(process, process));

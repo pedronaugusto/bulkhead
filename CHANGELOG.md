@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- On Linux and macOS a program may have a terminal of its own, `.stdio = .pty`: it leads the terminal's session, so a shell in it has its jobs, and what is typed interrupts it. On Windows it is refused by `error.NoTerminal`, as before.
+
+### Changed
+
+- An installed helper (`Options.helper`) has to be of this version: it is told of the terminal.
+
 ## [0.2.0] - 2027-01-01
 
 ### Breaking

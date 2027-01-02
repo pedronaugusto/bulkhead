@@ -43,6 +43,10 @@ const certificates = [_][:0]const u8{
 const names = [_][:0]const u8{ "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/gai.conf" };
 const devices = [_][:0]const u8{ "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom" };
 
+/// Where the program's own terminal stands inside, so that one who asks what it is called finds it: of
+/// the machine's others there is none.
+const terminal = "/dev/console";
+
 const plain = system.mounting.no_rights_gained | system.mounting.no_devices;
 
 /// Builds the root in `order.base` and moves this process, alone in a mount namespace of its own,
@@ -75,13 +79,15 @@ pub fn enter(steps: Steps, arena: Allocator, order: wire.Order) []const Rule {
         add(steps, arena, &rules, path, folder.access == .write);
     }
 
-    for (devices) |device| {
-        const to = print(steps, arena, "{s}{s}", .{ root, device });
-        empty(steps, arena, to);
-        steps.pass(device, system.mount(device, to, null, system.mounting.bind));
-        // Written to all the same, as a device is no file: its mode and owner are what is kept. The
-        // one who started this may be the machine's root, whose device it is.
-        steps.pass(device, system.deny(to, .{ .writing = true, .all_below = false, .devices = false }));
+    for (devices) |path| device(steps, arena, root, path, path);
+    if (order.terminal) {
+        // By this name a program finds the terminal it was started on, and no other.
+        device(steps, arena, root, "/dev/tty", "/dev/tty");
+        var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const length = steps.take("the terminal's name", system.readLink("/proc/self/fd/0", &buffer));
+        device(steps, arena, root, print(steps, arena, "{s}", .{buffer[0..length]}), terminal);
+        // It is opened by `/dev/stdin` and its like too, which lead to where it is outside.
+        add(steps, arena, &rules, terminal, true);
     }
     for ([_][2][:0]const u8{
         .{ "/proc/self/fd", "/dev/fd" },
@@ -172,6 +178,16 @@ fn followed(steps: Steps, arena: Allocator, path: [:0]const u8) ?[:0]const u8 {
     var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const length = steps.take(path, system.readLink(print(steps, arena, "/proc/self/fd/{d}", .{opened.file()}), &buffer));
     return print(steps, arena, "{s}", .{buffer[0..length]});
+}
+
+/// The machine's device at `from`, at `to` below the root.
+fn device(steps: Steps, arena: Allocator, root: []const u8, from: [:0]const u8, to: [:0]const u8) void {
+    const target = print(steps, arena, "{s}{s}", .{ root, to });
+    empty(steps, arena, target);
+    steps.pass(to, system.mount(from, target, null, system.mounting.bind));
+    // Written to all the same, as a device is no file: its mode and owner are what is kept. The
+    // one who started this may be the machine's root, whose device it is.
+    steps.pass(to, system.deny(target, .{ .writing = true, .all_below = false, .devices = false }));
 }
 
 /// Mounts what is at `from` at `to` below the root. No part of `from` may be a link: the caller

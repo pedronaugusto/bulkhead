@@ -59,7 +59,10 @@ test {
     _ = @import("plan_test.zig");
     _ = @import("report_test.zig");
     // Its programs are the shell's, which Windows has not: its own are beside its helper.
-    if (builtin.target.os.tag != .windows) _ = @import("start_test.zig");
+    if (builtin.target.os.tag != .windows) {
+        _ = @import("start_test.zig");
+        _ = @import("terminal_test.zig");
+    }
     _ = @import("wire_test.zig");
     // A line is made the same on every system.
     _ = @import("windows/command_line.zig");

@@ -10,6 +10,7 @@ const system = @import("linux/system.zig");
 pub const possible = true;
 /// All limits but the time are a control group's to hold.
 pub const has_groups = true;
+pub const has_terminals = true;
 
 /// Makes a folder that is this user's alone.
 pub fn makeFolder(_: std.mem.Allocator, io: std.Io, path: []const u8) !void {

@@ -163,7 +163,8 @@ test "a folder to read that a link leads into one to write is refused, as if it 
     try expect(try place.isClear());
 }
 
-test "a terminal is refused by name, before anything is made" {
+test "where no terminal is to be had inside, it is refused by name, before anything is made" {
+    if (start.system.has_terminals) return error.SkipZigTest;
     // Not opened, as it is never looked at.
     var terminal: conduit.Pty = undefined;
     const plan: root.Plan = .{ .argv = &.{"/bin/sh"}, .cwd = "/", .folders = &.{} };

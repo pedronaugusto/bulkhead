@@ -6,7 +6,7 @@ const plan_file = @import("plan.zig");
 const Allocator = std.mem.Allocator;
 
 /// Changed with every change to what is written here.
-pub const format_number: u32 = 2;
+pub const format_number: u32 = 3;
 /// The most a message may hold: a plan is an argument list and an environment, and the systems
 /// take no more of those.
 pub const max_message = 8 << 20;
@@ -22,6 +22,8 @@ pub const Order = struct {
     cwd: []const u8,
     /// Whether this is the trial: all is set up and proven, and no program started.
     trial: bool = false,
+    /// Whether the streams are a terminal that is the program's own.
+    terminal: bool = false,
     /// The folder made for this start, private to the caller. In it are `home`, given to the
     /// program to write, `root`, an empty folder, and `outside`, a file the walls are proven by.
     base: []const u8,

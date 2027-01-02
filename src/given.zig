@@ -40,8 +40,13 @@ pub const accepted_time: []const root.Accepted = accepted ++ switch (builtin.tar
 
 /// The program started, or a skip where this machine makes no walls.
 pub fn started(plan: root.Plan) !root.Started {
+    return startedWith(plan, .{});
+}
+
+/// As `started`, with options.
+pub fn startedWith(plan: root.Plan, options: root.Options) !root.Started {
     var report: root.Report = .{};
-    var program = root.start(gpa, io, plan, .{}, &report) catch |err| {
+    var program = root.start(gpa, io, plan, options, &report) catch |err| {
         // Also where the test is skipped, so that it says for what.
         std.debug.print("{t}\n{f}", .{ err, report });
         if (err != error.NotHeld or walls == .made) return err;

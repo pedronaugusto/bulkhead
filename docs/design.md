@@ -172,6 +172,24 @@ started where the newer kind is missing.
 A program that renames a file by a handle to its folder is refused, as Zig 0.17's standard library
 does. By path it works.
 
+## A terminal
+
+On `Options.stdio = .pty` the program has a terminal as it would without walls. The helper is given it
+as plain streams and never as its own, so no session has it until the program makes one and takes
+it. What is typed then reaches the program and its jobs by the system's own rules, with no word of
+the helper's in between, and the terminal's end is told to the program itself.
+
+- **Linux**: of the machine's terminals none is there. The program's own stands at `/dev/console`, so
+  that one who asks what it is called finds it, and `/dev/tty` is there too. Typing into it from
+  inside is refused.
+- **macOS**: the profile names the one terminal and `/dev/tty`, and lets the names in `/dev` be
+  read, among which the system looks for what a terminal is called. The system holds a process that
+  leads a terminal's session in its end until all that was written there is read. For one that is
+  ended, by a limit or by the caller, that is a second at most: then the rest is thrown away.
+- No program inside makes another terminal. On macOS that would be to reach the user's others.
+- A trial runs on a terminal made for it. The caller's would end with it on macOS, where a
+  session's end takes its terminal from everyone.
+
 ## Limits
 
 The time is held from outside on every system, and a pause does not count.
@@ -212,7 +230,7 @@ Who will not wait cancels `finish`. All has been told to end by then.
 
 ## What is left out
 
-- **A terminal inside**, **Linux without namespaces**, and **on Linux without a control group the
+- **A terminal inside on Windows**, **Linux without namespaces**, and **on Linux without a control group the
   limits that need one**. Each is refused by name in this version. With Landlock and seccomp alone a
   program still sees that a file outside is there and can change its mode, so that would have to be
   an answer of its own and not `enforced`.

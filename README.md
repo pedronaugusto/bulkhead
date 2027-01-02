@@ -13,7 +13,7 @@ name that the lesser answer will do.
 
 Each of these is refused by name, before anything is started. None is answered by a weaker wall.
 
-- **A terminal inside.** `.stdio = .pty` is `error.NoTerminal`.
+- **A terminal inside, on Windows.** `.stdio = .pty` is `error.NoTerminal`.
 - **Linux without user namespaces.** Every promise is `namespaces_refused`.
 - **Linux without a control group.** The limits that need one are `group_refused`; a plan without
   them starts.

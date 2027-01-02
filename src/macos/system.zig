@@ -137,6 +137,35 @@ pub fn newSession() void {
     _ = c.setsid();
 }
 
+/// `TIOCSCTTY` of <sys/ttycom.h>, which std has for other systems alone.
+const take_terminal: c_int = 0x20007461;
+
+/// Gives the terminal this process reads from, which no session has, to the session it leads.
+pub fn takeTerminal() bool {
+    return c.ioctl(0, take_terminal, @as(c_int, 0)) == 0;
+}
+
+/// `TIOCFLUSH` of the same, and what it takes for all that was written and not read.
+const throw_away: c_int = @bitCast(@as(u32, 0x80047410));
+const written: c_int = 2;
+
+/// Throws away what was written on the terminal this process reads from and was not read yet.
+pub fn throwAwayOutput() void {
+    _ = c.ioctl(0, throw_away, &written);
+}
+
+/// Sends what this process says of its errors nowhere.
+pub fn silence() bool {
+    const nowhere = open("/dev/null", .{ .ACCMODE = .WRONLY }) orelse return false;
+    defer close(nowhere);
+    return c.dup2(nowhere, 2) == 2;
+}
+
+/// Where the file this process reads from is.
+pub fn inputPath(buffer: *[path_most]u8) ?[:0]const u8 {
+    return if (c.fcntl(0, c.F.GETPATH, buffer) == 0) std.mem.sliceTo(@as([*:0]u8, @ptrCast(buffer)), 0) else null; // safe: the system ends what it writes with a zero
+}
+
 /// The program at `path` in this process's place. Returns only where that was refused.
 pub fn become(path: [:0]const u8, argv: [:null]const ?[*:0]const u8, environ: [:null]const ?[*:0]const u8) void {
     _ = c.execve(path, argv.ptr, environ.ptr);

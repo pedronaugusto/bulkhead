@@ -28,13 +28,22 @@ const names = [_][]const u8{ "/private/etc/hosts", "/private/etc/resolv.conf", "
 /// Links of the system's own that programs go by.
 const links = [_][]const u8{ "/tmp", "/var", "/etc" };
 
-/// The whole command: `helper` behind the walls of `order`, with `own`, the name its processes are
-/// found by.
-pub fn command(arena: Allocator, order: wire.Order, helper: []const u8, own: []const u8) Allocator.Error!List {
+/// What is given beside the order.
+pub const Given = struct {
+    /// The program that is started behind the walls.
+    helper: []const u8,
+    /// The name its processes are found by.
+    own: []const u8,
+    /// Where the program's own terminal is, if it has one.
+    terminal: ?[]const u8,
+};
+
+/// The whole command that starts `given.helper` behind the walls of `order`.
+pub fn command(arena: Allocator, order: wire.Order, given: Given) Allocator.Error!List {
     var profile: Profile = .{ .arena = arena };
     var read: std.ArrayList([]const u8) = .empty;
     try read.appendSlice(arena, &system_files);
-    try read.append(arena, helper);
+    try read.append(arena, given.helper);
     if (try developer(arena)) |folder| try read.append(arena, folder);
     var written: std.ArrayList([]const u8) = .empty;
     try written.append(arena, try arena.print("{s}/home", .{order.base}));
@@ -63,6 +72,12 @@ pub fn command(arena: Allocator, order: wire.Order, helper: []const u8, own: []c
     if (!alone) try profile.say("(allow process-fork)\n");
     try profile.rule("(allow file-read* file-map-executable process-exec*", "subpath", read.items);
     try profile.rule("(allow file-read* file-write* file-map-executable process-exec*", "subpath", written.items);
+    // Its own, and the name by which a program finds the one it was started on.
+    // The system tells a program what its terminal is called by looking for it among all there are.
+    if (given.terminal) |path| {
+        try profile.rule("(allow file-read* file-write-data file-ioctl", "literal", &.{ path, "/dev/tty" });
+        try profile.say("(allow file-read-data file-read-metadata (literal \"/dev\"))\n");
+    }
     // The folder itself stays: another in its place, or a link, would lead who comes after to
     // somewhere else.
     try profile.rule("(deny file-write-unlink", "literal", written.items);
@@ -98,12 +113,12 @@ pub fn command(arena: Allocator, order: wire.Order, helper: []const u8, own: []c
     }
     // To find a file a program asks what each folder above it is. It learns no more of them.
     try profile.rule("(allow file-read-metadata", "literal", seen.keys());
-    try profile.rule("(allow mach-lookup", "global-name", &.{own});
+    try profile.rule("(allow mach-lookup", "global-name", &.{given.own});
 
     var argv: std.ArrayList(?[*:0]const u8) = .empty;
     try argv.appendSlice(arena, &.{ program, "-p", try arena.dupeSentinel(u8, profile.text.items, 0) });
     for (profile.values.items, 0..) |value, at| try argv.appendSlice(arena, &.{ "-D", try arena.printSentinel("V{d}={s}", .{ at, value }, 0) });
-    try argv.append(arena, try arena.dupeSentinel(u8, helper, 0));
+    try argv.append(arena, try arena.dupeSentinel(u8, given.helper, 0));
     return argv.toOwnedSliceSentinel(arena, null);
 }
 
